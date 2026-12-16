@@ -1,0 +1,22 @@
+
+  Secure Prompt 1.0.0  ·  alice
+
+  ❯ PC        ✓ ● gaming-pc    ○ office-pc    ■ studio    · attic    × old-laptop
+
+                Status     ● ready, and nobody is using it
+                Graphics   RTX 4090  ━━━━━━────  14 of 24 GB in use
+                Model      qwen4
+                Through    home, as alice
+
+    Model     ✓ qwen4
+    Tool      ✓ Claude Code    opencode
+    Sandbox   ✓ On    Off                Protects this computer from mistakes
+    Edits     ✓ This folder    Nothing   All else stays as it is
+    Internet  ✓ Off    On                It reaches nothing but the model
+    Approval    Manual    Accept edits    Plan    Auto  ✓ Bypass
+    Folder      /home/alice/code/website
+    Chat      ✓ New    Continue          Kept encrypted
+
+  Claude Code will run on gaming-pc in a sandbox without internet.
+
+  Enter to start · ↑↓ move · ←→ change · ? more · q quit

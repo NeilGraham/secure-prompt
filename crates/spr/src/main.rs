@@ -1,0 +1,379 @@
+//! The user's program: runs Claude Code or opencode with a model on a PC they trust.
+
+mod account;
+mod agent;
+mod archive;
+mod bench;
+mod config;
+mod doctor;
+mod internet;
+mod pcs;
+mod proxy;
+mod run;
+mod sandbox;
+mod search;
+mod server;
+mod session;
+mod ssh;
+mod term;
+mod tools;
+mod ui;
+mod usage;
+mod vault;
+
+use anyhow::{Context, Result, bail, ensure};
+use config::SshPc;
+use fleet_common::{VERSION, api::Invite, printable};
+use pico_args::Arguments;
+use run::{Mode, Options};
+use server::Server;
+use ssh::Ssh;
+use std::{path::PathBuf, sync::Arc};
+
+const USAGE: &str = "
+  spr                           the menu: choose a PC and start
+  spr join INVITE               join a server with the invite you were sent
+  spr run claude|opencode [options] [FOLDER] [-- ARGUMENTS FOR THE TOOL]
+                                start it in FOLDER (default: here), in the sandbox:
+                                no internet, encrypted history
+      --continue                go on with the last chat in that folder
+      --pc NAME                 use this PC (default: the best one now)
+      --read-only               it cannot change any file at all
+      --internet                it can reach public websites; it sees no files of yours but the folder
+      --no-sandbox              internet, all your files, and its chats are not encrypted
+      --no-sandbox --my-settings   the same with your own settings, plugins and history
+      --model NAME              if the PC has more than one model
+      --approve HOW             manual, edits, plan, auto or bypass: what it may do without
+                                asking (opencode: manual or bypass)
+      --ssh HOST [--mac MAC]    a PC you have an SSH login to, without an invite
+  spr status                    your PCs and what they are doing
+  spr wake NAME                 turn a PC on
+  spr bench NAME                measure how fast each of its models writes
+  spr keep [MINUTES]            how long a PC over SSH keeps the model loaded after you stop
+  spr install claude|opencode   download a tool
+  spr update                    update the tools you have
+  spr servers [leave NAME]      the servers this computer has joined
+  spr add-computer [SERVER]     a code to use spr as yourself on another computer, too
+  spr computers [remove NAME]   your computers; remove one that you lost
+  spr passwd                    change your password
+  spr doctor                    check, and repair, what the sandbox needs
+  spr usage                     your own record of requests (only on this computer)
+  spr vault wipe                delete your encrypted history and this computer's key
+";
+
+fn main() {
+    term::take_given_password();
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    // What spr does for itself inside the sandbox runs before there are any threads.
+    let result = match args.split_first() {
+        Some((name, rest)) if name == "_probe" && rest == ["read-only"] => {
+            std::process::exit(doctor::probe_read_only())
+        }
+        Some((name, rest)) if name == "_probe" && rest == ["files"] => std::process::exit(doctor::probe_files()),
+        Some((name, rest)) if name == "_probe" && !rest.is_empty() => {
+            std::process::exit(doctor::probe(&rest[0], &rest[1..]))
+        }
+        Some((name, rest)) if name.starts_with('_') && name != "_search" => sandbox::internal(name, rest).map(|()| 0),
+        _ => main_async(args),
+    };
+    match result {
+        Ok(code) => std::process::exit(code),
+        Err(e) => {
+            eprintln!("spr: {e:#}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn usage() -> ! {
+    eprint!("Secure Prompt (spr) {VERSION}\n{USAGE}");
+    std::process::exit(2)
+}
+
+#[tokio::main]
+async fn main_async(args: Vec<String>) -> Result<i32> {
+    // Everything after "--" is for the agent.
+    let (own, extra) = match args.iter().position(|a| a == "--") {
+        Some(at) => (args[..at].to_vec(), args[at + 1..].to_vec()),
+        None => (args, vec![]),
+    };
+    let mut args = Arguments::from_vec(own.into_iter().map(Into::into).collect());
+    let command = args.subcommand()?.unwrap_or_default();
+    match command.as_str() {
+        "" if term::interactive() => {
+            finish(args)?;
+            return ui::menu().await;
+        }
+        "run" => {
+            let (options, ssh) = run_options(&mut args, extra)?;
+            finish(args)?;
+            return run::run(options, ssh, None).await;
+        }
+        "join" => {
+            let invite = args.finish().iter().map(|a| a.to_string_lossy()).collect::<String>();
+            join(invite.parse()?).await?;
+            doctor::run().await?;
+            println!("\nReady. Start in a project folder with `spr`, or `spr run claude`.");
+        }
+        "servers" => {
+            let leave = name_after(&mut args, "leave")?;
+            finish(args)?;
+            servers(leave).await?;
+        }
+        "add-computer" => {
+            let name: Option<String> = args.opt_free_from_str()?;
+            finish(args)?;
+            let (invite, minutes) = one_server(&*account::ask()?, name.as_deref())?.new_invite().await?;
+            println!(
+                "Run `spr` on the other computer and paste this within {minutes} minutes. It works once.\n\n{invite}"
+            );
+        }
+        "computers" => {
+            let remove = name_after(&mut args, "remove")?;
+            finish(args)?;
+            computers(remove).await?;
+        }
+        "status" => {
+            finish(args)?;
+            status().await?;
+        }
+        "passwd" => {
+            finish(args)?;
+            let account = account::ask()?;
+            account.vault.set_password(&term::new_password()?)?;
+            println!("Password changed on this computer.");
+        }
+        "bench" => {
+            let name: String = args.free_from_str().unwrap_or_else(|_| usage());
+            finish(args)?;
+            let (servers, direct) = reachable()?;
+            bench::run(pcs::choose(Some(&name), &servers, &direct, &Ssh::default()).await?).await?;
+        }
+        "wake" => {
+            let name: String = args.free_from_str().unwrap_or_else(|_| usage());
+            finish(args)?;
+            wake(&name).await?;
+        }
+        "keep" => {
+            let minutes: Option<u32> = args.opt_free_from_str()?;
+            finish(args)?;
+            if let Some(minutes) = minutes {
+                ensure!(minutes <= config::MOST_KEEP_MINUTES, "at most {} minutes", config::MOST_KEEP_MINUTES);
+                config::remember(&config::Last { keep_minutes: Some(minutes), ..config::last() });
+            }
+            println!("PCs over SSH keep the model loaded for {} minutes after you stop.", config::keep_minutes());
+            println!("Other PCs decide that themselves (idle_stop_minutes).");
+        }
+        "install" => {
+            let tool: tools::Tool = args.free_from_str::<String>().unwrap_or_else(|_| usage()).parse()?;
+            finish(args)?;
+            install(tool).await?;
+        }
+        "update" => {
+            finish(args)?;
+            update().await?;
+        }
+        "doctor" => {
+            finish(args)?;
+            doctor::run().await?;
+        }
+        "usage" => usage::print(),
+        "vault" if args.subcommand()?.as_deref() == Some("wipe") => {
+            if term::confirm("Delete your encrypted history and this computer's key? This cannot be undone.") {
+                std::fs::remove_dir_all(config::vault_dir())?;
+            }
+        }
+        "version" => println!("{VERSION} {}/{}", std::env::consts::OS, std::env::consts::ARCH),
+        "_search" => search::serve(&args.free_from_str::<String>()?).await?,
+        _ => usage(),
+    }
+    Ok(0)
+}
+
+/// The NAME in "leave NAME", if that is there.
+fn name_after(args: &mut Arguments, word: &str) -> Result<Option<String>> {
+    match args.opt_free_from_str::<String>()? {
+        None => Ok(None),
+        Some(w) if w == word => Ok(Some(args.free_from_str()?)),
+        Some(w) => bail!("not understood: {w}"),
+    }
+}
+
+/// Refuses anything on the command line that was not understood.
+fn finish(args: Arguments) -> Result<()> {
+    let left = args.finish();
+    ensure!(left.is_empty(), "not understood: {}", left.join(" ".as_ref()).to_string_lossy());
+    Ok(())
+}
+
+fn run_options(args: &mut Arguments, mut extra: Vec<String>) -> Result<(Options, Ssh)> {
+    let my_settings = args.contains("--my-settings");
+    let (read_only, internet) = (args.contains("--read-only"), args.contains("--internet"));
+    let mode = match args.contains("--no-sandbox") {
+        true if read_only => bail!("--read-only needs the sandbox"),
+        true => Mode::Open { my_settings },
+        false => Mode::Sandbox { read_only, internet },
+    };
+    ensure!(!mode.sandboxed() || !my_settings, "--my-settings works only with --no-sandbox");
+    if args.contains("--continue") {
+        extra.insert(0, "--continue".into());
+    }
+    let host: Option<String> = args.opt_value_from_str("--ssh")?;
+    let mac = args.opt_value_from_str("--mac")?;
+    let ssh = args.opt_value_from_str("--ssh-program")?.map_or_else(Ssh::default, Ssh);
+    let pc = args.opt_value_from_str("--pc")?;
+    let model = args.opt_value_from_str("--model")?;
+    let approval = args.opt_value_from_str::<_, String>("--approve")?.map(|a| a.parse()).transpose()?;
+    let tool = args.free_from_str::<String>().unwrap_or_else(|_| usage()).parse()?;
+    let dir = args.opt_free_from_str::<String>()?.unwrap_or(".".into());
+    ensure!(!dir.starts_with('-'), "not understood: {dir}");
+    let dir = std::path::absolute(PathBuf::from(dir))?;
+    Ok((Options { tool, mode, pc, ssh: host.map(|host| SshPc { host, mac }), model, approval, dir, extra }, ssh))
+}
+
+/// The servers' PCs need the password; those over SSH do not.
+fn reachable() -> Result<(Vec<Arc<Server>>, config::Direct)> {
+    let servers = if config::logins()?.is_empty() { vec![] } else { account::ask()?.servers.clone() };
+    Ok((servers, config::direct()?))
+}
+
+async fn join(invite: Invite) -> Result<()> {
+    println!("An invite for {} from the server \"{}\" ({}).", invite.user, invite.name, invite.server);
+    let (user, name) = (invite.user.clone(), invite.name.clone());
+    server::join(&account::ask()?.vault, invite).await?;
+    println!("\nWelcome, {user}. This computer has joined {name}.");
+    Ok(())
+}
+
+/// The server with this name, or the only one.
+fn one_server(account: &account::Account, name: Option<&str>) -> Result<Arc<Server>> {
+    let mut fitting = account.servers.iter().filter(|s| name.is_none_or(|n| n == s.login.name));
+    let first = fitting.next().context("there is no such server here; `spr servers` lists them")?;
+    ensure!(fitting.next().is_none(), "which server? `spr servers` lists them");
+    Ok(first.clone())
+}
+
+async fn servers(leave: Option<String>) -> Result<()> {
+    if config::logins()?.is_empty() {
+        println!("None yet. Join one with `spr join INVITE`.");
+        return Ok(());
+    }
+    let account = account::ask()?;
+    if let Some(name) = leave {
+        one_server(&account, Some(&name))?.leave().await?;
+        println!("This computer has left {name}.");
+        return Ok(());
+    }
+    for s in &account.servers {
+        let state = match s.nodes().await {
+            Ok(pcs) => format!("{} PCs", pcs.len()),
+            Err(e) => format!("{e:#}"),
+        };
+        println!("{:<14} {} at {}: {state}", s.login.name, s.login.user, s.login.url);
+    }
+    Ok(())
+}
+
+async fn computers(remove: Option<String>) -> Result<()> {
+    let account = account::ask()?;
+    for s in &account.servers {
+        for c in s.computers().await? {
+            if remove.as_ref() == Some(&c.name) {
+                s.remove_computer(&c.id).await?;
+                println!("{}: removed {}", s.login.name, printable(&c.name));
+            } else if remove.is_none() {
+                println!("{:<14} {}{}", s.login.name, printable(&c.name), if c.this { "  (this one)" } else { "" });
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn status() -> Result<()> {
+    let (servers, direct) = reachable()?;
+    let (pcs, trouble) = pcs::list(&servers, &direct, &Ssh::default()).await;
+    pcs.iter().for_each(|p| println!("{}", p.line()));
+    trouble.map_or(Ok(()), |t| Err(anyhow::anyhow!(t)))
+}
+
+async fn wake(name: &str) -> Result<()> {
+    let (servers, direct) = reachable()?;
+    let (pcs, _) = pcs::list(&servers, &direct, &Ssh::default()).await;
+    let pc = pcs.iter().find(|p| p.name == name).with_context(|| format!("there is no PC called {name} for you"))?;
+    if !pc.state.usable() {
+        println!("Waking {name}. This can take a few minutes...");
+        println!("{}", pcs::wake(pc, &Ssh::default()).await?.line());
+    } else {
+        println!("{}", pc.line());
+    }
+    Ok(())
+}
+
+async fn install(tool: tools::Tool) -> Result<()> {
+    // The sandbox on Windows has its own copy, on the Linux side.
+    #[cfg(windows)]
+    if sandbox::problem().is_none() {
+        println!("For the sandbox:");
+        sandbox::system::inside(&config::home(), &["install".into(), tool.name().into()], None)?.status()?;
+        println!("Without the sandbox:");
+    }
+    let release = tool.latest().await?;
+    if tool.installed().is_some_and(|i| i.version == release.version) {
+        println!("{} {} is the newest version.", tool.title(), release.version);
+        return Ok(());
+    }
+    println!("Downloading {} {} ({} MB) from {}...", tool.title(), release.version, release.megabytes(), tool.source());
+    release.install().await?;
+    println!("Installed.");
+    Ok(())
+}
+
+async fn update() -> Result<()> {
+    tools::update().await?.iter().for_each(|line| println!("{line}"));
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(line: &str) -> Result<Options> {
+        let mut args = Arguments::from_vec(line.split_whitespace().map(Into::into).collect());
+        let options = run_options(&mut args, vec!["-x".into()])?.0;
+        finish(args).map(|()| options)
+    }
+
+    #[test]
+    fn run_takes_its_options_in_any_order() {
+        let o = parse("claude --no-sandbox . --pc gaming-pc --my-settings").unwrap();
+        assert_eq!((o.tool, o.mode), (tools::Tool::Claude, Mode::Open { my_settings: true }));
+        assert_eq!((o.pc.as_deref(), o.extra), (Some("gaming-pc"), vec!["-x".to_string()]));
+        assert_eq!(parse("--no-sandbox claude").unwrap().mode, Mode::Open { my_settings: false });
+        assert_eq!(
+            parse("claude --read-only --internet").unwrap().mode,
+            Mode::Sandbox { read_only: true, internet: true }
+        );
+        assert_eq!(parse("claude --approve bypass").unwrap().approval, Some(agent::Approval::Bypass));
+        let o = parse("opencode --continue --ssh alice@192.0.2.1 --mac 02:00:00:00:00:01").unwrap();
+        assert_eq!(
+            (o.mode, &o.extra[..]),
+            (Mode::Sandbox { read_only: false, internet: false }, &["--continue".to_string(), "-x".into()][..])
+        );
+        assert_eq!(o.ssh.unwrap().host, "alice@192.0.2.1");
+    }
+
+    #[test]
+    fn mistakes_are_not_ignored() {
+        for line in [
+            "vim",
+            "claude --no-sandbx",
+            "claude --my-settings",
+            "claude . extra",
+            "claude --pc",
+            "claude --approve all",
+            "claude --no-sandbox --read-only",
+        ] {
+            assert!(parse(line).is_err(), "{line}");
+        }
+    }
+}

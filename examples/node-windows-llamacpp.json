@@ -1,0 +1,25 @@
+{
+  "bundle": "C:\\fleet\\bundle.json",
+  "log": "C:\\fleet\\logs\\fleet-node.log",
+  "engine": {
+    "kind": "llama.cpp",
+    "cmd": "C:\\llm\\bin\\llama-server.exe",
+    "args_file": "C:\\llm\\llama-args.txt",
+    "dir": "C:\\llm",
+    "url": "http://127.0.0.1:8080",
+    "api_key_file": "C:\\llm\\api-key.txt",
+    "log": "C:\\llm\\logs\\server.log",
+    "models": [
+      { "name": "qwen4", "size_gb": 0, "tok_s": 0 }
+    ],
+    "context": 262144
+  },
+  "owner": {
+    "flag_file": "C:\\llm\\owner\\pause",
+    "gpu_busy_pct": 40,
+    "show_presence": true
+  },
+  "idle_stop_minutes": 30,
+  "start_on_boot": false,
+  "max_concurrent_per_user": 2
+}

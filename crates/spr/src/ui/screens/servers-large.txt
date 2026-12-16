@@ -1,0 +1,17 @@
+
+  Secure Prompt 1.0.0
+
+  Servers and computers
+  A server lists someone's PCs. Each one you join adds its PCs to the menu.
+
+  ❯ home      you are alice  100.64.0.10:9443
+    friend    you are alice  100.64.0.10:9443
+
+    i use an invite from someone else, or from another computer of yours
+    a add a computer of yours: shows an invite to paste there
+    x leave this server on this computer
+
+  Lost a computer? `spr computers` lists yours, and `spr computers remove NAME` shuts
+  one out.
+
+  ↑↓ to move · Esc to go back

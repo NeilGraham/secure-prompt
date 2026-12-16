@@ -1,0 +1,39 @@
+[Unit]
+Description=Secure Prompt control server (accounts, tokens, list of model PCs, Wake-on-LAN)
+After=network-online.target tailscaled.service var-lib-fleet.mount
+Wants=network-online.target tailscaled.service
+RequiresMountsFor=/var/lib/fleet
+
+[Service]
+User=fleet
+Group=fleet
+# Listens on the address given to "fleet-server init"; add --listen IP:PORT if that is a
+# name, or another address on this machine.
+ExecStart=/usr/local/bin/fleet-server serve
+Restart=always
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/fleet
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

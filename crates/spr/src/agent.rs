@@ -1,0 +1,486 @@
+//! How Claude Code and opencode are told to use the model, in each mode.
+
+use crate::{config, run::Mode, tools::Tool};
+use anyhow::{Context, Result};
+use fleet_common::files;
+use serde_json::{Value, json};
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
+
+pub type Env = Vec<(OsString, OsString)>;
+
+/// Where the model is and what it can take.
+pub struct Model {
+    pub url: String,
+    pub key: String,
+    pub name: String,
+    pub context: u64,
+}
+
+/// What an agent is started with, besides the user's own arguments.
+pub struct Start {
+    pub env: Env,
+    pub args: Vec<String>,
+}
+
+/// How much the agent does without asking. Each tool has some of these.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Approval {
+    /// As in the user's own settings.
+    Own,
+    Manual,
+    Edits,
+    Plan,
+    Auto,
+    Bypass,
+}
+
+impl Approval {
+    const ALL: [Approval; 6] = [Self::Own, Self::Manual, Self::Edits, Self::Plan, Self::Auto, Self::Bypass];
+
+    /// What a tool offers in a mode.
+    pub fn choices(tool: Tool, mode: Mode) -> &'static [Approval] {
+        match (tool, mode) {
+            (Tool::Claude, Mode::Open { my_settings: true }) => &Self::ALL,
+            (Tool::Claude, Mode::Sandbox { read_only: true, .. }) => &[Self::Manual, Self::Auto, Self::Bypass],
+            (Tool::Claude, _) => &[Self::Manual, Self::Edits, Self::Plan, Self::Auto, Self::Bypass],
+            (Tool::Opencode, Mode::Open { my_settings: true }) => &[Self::Own, Self::Manual, Self::Bypass],
+            (Tool::Opencode, _) => &[Self::Manual, Self::Bypass],
+        }
+    }
+
+    /// What it is unless chosen. In the sandbox the agent can only harm the project, so
+    /// it works by itself there; without one it asks.
+    pub fn usual(tool: Tool, mode: Mode) -> Approval {
+        match (tool, mode) {
+            (_, Mode::Sandbox { .. }) => Self::Bypass,
+            (_, Mode::Open { my_settings: true }) => Self::Own,
+            (_, Mode::Open { my_settings: false }) => Self::Manual,
+        }
+    }
+
+    /// On the command line, and in what the menu remembers.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Own => "own",
+            Self::Manual => "manual",
+            Self::Edits => "edits",
+            Self::Plan => "plan",
+            Self::Auto => "auto",
+            Self::Bypass => "bypass",
+        }
+    }
+
+    /// Claude Code's name for it.
+    fn claude(self) -> Option<&'static str> {
+        match self {
+            Self::Own => None,
+            Self::Manual => Some("manual"),
+            Self::Edits => Some("acceptEdits"),
+            Self::Plan => Some("plan"),
+            Self::Auto => Some("auto"),
+            Self::Bypass => Some("bypassPermissions"),
+        }
+    }
+
+    fn claude_args(self) -> Vec<String> {
+        self.claude().map_or(vec![], |mode| vec!["--permission-mode".into(), mode.into()])
+    }
+
+    /// opencode asks for nothing but leaving the folder unless it is told to.
+    fn opencode(self) -> Value {
+        match self {
+            Self::Own => json!({}),
+            Self::Bypass => json!({"external_directory": "allow"}),
+            _ => json!({"bash": "ask", "edit": "ask", "external_directory": "ask"}),
+        }
+    }
+}
+
+impl std::str::FromStr for Approval {
+    type Err = anyhow::Error;
+    fn from_str(s: &str) -> Result<Self> {
+        let names = "manual, edits, plan, auto or bypass";
+        Self::ALL.into_iter().find(|a| a.name() == s).with_context(|| format!("unknown: --approve {s} ({names})"))
+    }
+}
+
+fn pair(name: &str, value: impl Into<OsString>) -> (OsString, OsString) {
+    (name.into(), value.into())
+}
+
+fn env_without(drop: impl Fn(&str) -> bool) -> Env {
+    std::env::vars_os().filter(|(name, _)| !drop(&name.to_string_lossy().to_uppercase())).collect()
+}
+
+/// The user's environment minus anything that could route traffic elsewhere, carry
+/// real cloud credentials, or change what the agent does.
+pub fn clean_env() -> Env {
+    const PREFIXES: [&str; 8] = ["ANTHROPIC_", "OPENAI_", "CLAUDE", "OPENCODE", "AWS_", "GOOGLE_", "AZURE_", "GEMINI_"];
+    const NAMES: [&str; 8] = [
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "HF_TOKEN",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_STATE_HOME",
+        "XDG_CACHE_HOME",
+        "SSH_AUTH_SOCK",
+    ];
+    let mut env =
+        env_without(|n| n.ends_with("_PROXY") || PREFIXES.iter().any(|p| n.starts_with(p)) || NAMES.contains(&n));
+    env.push(pair("DO_NOT_TRACK", "1"));
+    env
+}
+
+/// Points every kind of model Claude Code knows at the one we have, and turns off
+/// everything that would contact someone else.
+fn claude_env(m: &Model) -> Env {
+    let mut env: Env = [
+        ("ANTHROPIC_BASE_URL", m.url.as_str()),
+        ("ANTHROPIC_AUTH_TOKEN", &m.key),
+        ("CLAUDE_CODE_MAX_CONTEXT_TOKENS", &m.context.to_string()),
+        ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
+        ("DISABLE_TELEMETRY", "1"),
+        ("DISABLE_ERROR_REPORTING", "1"),
+        ("DISABLE_AUTOUPDATER", "1"),
+        ("DISABLE_UPDATES", "1"),
+        ("DISABLE_BUG_COMMAND", "1"),
+        // Auto mode has each risky step checked, usually by Anthropic's servers. Without
+        // them it would ask about every step, so let our model check.
+        ("CLAUDE_CODE_AUTO_MODE_SERVER", "0"),
+        ("ENABLE_TOOL_SEARCH", "false"), // llama.cpp rejects the blocks it produces
+    ]
+    .map(|(n, v)| pair(n, v))
+    .into();
+    env.extend(
+        [
+            "ANTHROPIC_MODEL",
+            "ANTHROPIC_SMALL_FAST_MODEL",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+            "CLAUDE_CODE_SUBAGENT_MODEL",
+            "CLAUDE_CODE_AUTO_MODE_MODEL",
+        ]
+        .map(|n| pair(n, &m.name)),
+    );
+    env
+}
+
+fn opencode_config(m: &Model) -> Value {
+    let model = format!("home/{}", m.name);
+    json!({
+        "$schema": "https://opencode.ai/config.json",
+        "provider": {"home": {
+            "npm": "@ai-sdk/openai-compatible",
+            "name": "Secure Prompt",
+            "options": {"baseURL": format!("{}/v1", m.url), "apiKey": m.key},
+            "models": {&m.name: {"name": m.name, "limit": {"context": m.context, "output": 32768}}},
+        }},
+        "model": model,
+        "small_model": model,
+        "share": "disabled",
+        "autoupdate": false,
+    })
+}
+
+/// Keeps all of opencode's own files under one folder.
+pub fn opencode_folders(dir: &Path) -> Env {
+    let mut env: Env = [
+        ("XDG_CONFIG_HOME", "config"),
+        ("XDG_DATA_HOME", "data"),
+        ("XDG_STATE_HOME", "state"),
+        ("XDG_CACHE_HOME", "cache"),
+        ("npm_config_cache", "cache/npm"),
+    ]
+    .map(|(name, sub)| pair(name, dir.join(sub)))
+    .into();
+    env.extend(
+        ["AUTOUPDATE", "MODELS_FETCH", "LSP_DOWNLOAD", "DEFAULT_PLUGINS", "SHARE"]
+            .map(|n| pair(&format!("OPENCODE_DISABLE_{n}"), "1")),
+    );
+    env
+}
+
+fn write_json(path: &Path, value: &Value) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        files::create_dir(dir)?;
+    }
+    Ok(files::write(path, &serde_json::to_vec_pretty(value)?)?)
+}
+
+/// For git where the user's own settings are hidden: only the name for commits.
+fn git_name() -> Env {
+    let mut env: Env = vec![pair("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" })];
+    for (setting, what) in [("user.name", "NAME"), ("user.email", "EMAIL")] {
+        let found = std::process::Command::new("git").args(["config", "--global", "--get", setting]).output().ok();
+        let found = found.and_then(|o| String::from_utf8(o.stdout).ok()).unwrap_or_default();
+        if !found.trim().is_empty() {
+            env.push(pair(&format!("GIT_AUTHOR_{what}"), found.trim()));
+            env.push(pair(&format!("GIT_COMMITTER_{what}"), found.trim()));
+        }
+    }
+    env
+}
+
+/// Skips the questions a new installation asks; its login is replaced by our key.
+fn claude_first_run(dir: &Path) -> Result<()> {
+    let state = dir.join(".claude.json");
+    if !state.exists() {
+        write_json(&state, &json!({"hasCompletedOnboarding": true, "theme": "dark"}))?;
+    }
+    Ok(())
+}
+
+/// What the sandbox allows.
+pub struct Around {
+    pub read_only: bool,
+    pub internet: bool,
+    /// Where web search is found in there.
+    pub search: Option<String>,
+}
+
+impl Around {
+    /// Told to the agents, so that they do not waste time on what cannot work. It only
+    /// informs them: the sandbox is what stops them.
+    fn told(&self) -> String {
+        let internet = match (self.internet, &self.search) {
+            (false, _) => {
+                "- **No internet:** no web search, web pages, downloads, package installs, remote git or APIs, and no \
+                 DNS. A failed connection is not a fault to repair or try again.\n\
+                 - **Do not start agents or tasks for research on the web.** They have no internet either and can only \
+                 guess. Use the files here and what you know; say what you could not check, and ask the user for \
+                 anything you need from outside. To install packages or push, ask the user to do it."
+            }
+            (true, search) => {
+                let web = "- **Internet:** public websites over HTTPS only, through the proxy in HTTPS_PROXY, which most \
+                           programs use by themselves. No SSH, no other protocols, and nothing on the local network.";
+                return self.page(&match search {
+                    Some(_) => format!("{web} Search with the tool \"search\" of the server \"web\"."),
+                    None => format!("{web} There is no web search, so open pages by their address."),
+                });
+            }
+        };
+        self.page(internet)
+    }
+
+    fn page(&self, internet: &str) -> String {
+        let files = match (self.read_only, self.internet) {
+            (true, _) => {
+                "- **Read-only:** the project folder cannot be changed, by any tool, command or program. Do not try \
+                 other ways, and do not plan or hand out work that edits files. Read, search, explain and review; show \
+                 a wanted change as a diff in your answer. Programs that write into the project, such as builds, fail."
+            }
+            (false, true) => {
+                "- **Files:** you see and can change the project folder. The user's other files are hidden."
+            }
+            (false, false) => {
+                "- **Files:** only the project folder can be changed. Everything else is read-only or hidden."
+            }
+        };
+        format!(
+            "# Where you are: a sandbox\n\n\
+             This holds for you and for every agent you start. Nothing in here can change it, so do not look for a way \
+             around it.\n\n{internet}\n{files}\n\
+             - **Scratch files** go in the folder that $TMPDIR names, or /tmp if it is not set. They are gone afterwards.\n"
+        )
+    }
+}
+
+/// A web search tool for the agent, as each of them wants it described.
+fn search_tool(address: &str) -> Result<(String, Vec<String>)> {
+    Ok((std::env::current_exe()?.to_string_lossy().into_owned(), vec!["_search".into(), address.into()]))
+}
+
+fn claude_search(address: &str) -> Result<[String; 2]> {
+    let (command, args) = search_tool(address)?;
+    let server = json!({"mcpServers": {"web": {"command": command, "args": args}}});
+    Ok(["--mcp-config".into(), server.to_string()])
+}
+
+fn opencode_search(address: &str) -> Result<Value> {
+    let (command, args) = search_tool(address)?;
+    let command: Vec<String> = std::iter::once(command).chain(args).collect();
+    Ok(json!({"web": {"type": "local", "command": command}}))
+}
+
+/// The sandbox: everything the agent keeps goes into `data`, which is sealed in the
+/// vault afterwards, except the folders in `NOT_KEPT`.
+pub fn secure(tool: Tool, m: &Model, approval: Approval, around: &Around, data: &Path) -> Result<Start> {
+    let (mut env, mut args) = (clean_env(), vec![]);
+    if around.internet {
+        let proxy = m.url.replacen("http://", &format!("http://spr:{}@", m.key), 1);
+        for name in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"] {
+            env.push(pair(name, &proxy));
+        }
+        for name in ["NO_PROXY", "no_proxy"] {
+            env.push(pair(name, "127.0.0.1,localhost"));
+        }
+        env.extend(git_name());
+    } else {
+        env.push(pair("NO_PROXY", "*"));
+    }
+    let tmp = data.join("tmp");
+    files::create_dir(&tmp)?;
+    if cfg!(target_os = "macos") {
+        // The system's own folder for these is not writable in the sandbox.
+        env.push(pair("TMPDIR", &tmp));
+        env.push(pair("CLAUDE_CODE_TMPDIR", &tmp));
+    }
+    match tool {
+        Tool::Claude => {
+            let dir = data.join("claude");
+            let mut no = vec!["WebSearch"]; // runs on Anthropic's servers
+            if !around.internet {
+                no.push("WebFetch");
+            }
+            if around.read_only {
+                no.extend(["Edit", "Write", "NotebookEdit"]);
+            }
+            let settings = json!({
+                "permissions": {"deny": no},
+                // The sandbox is what its warning about never asking recommends.
+                "skipDangerousModePermissionPrompt": true,
+                "skipWebFetchPreflight": true, // would ask Anthropic about every site
+                "cleanupPeriodDays": 3650,
+                "includeCoAuthoredBy": false,
+                "enableAllProjectMcpServers": false,
+            });
+            write_json(&dir.join("settings.json"), &settings)?;
+            claude_first_run(&dir)?;
+            env.push(pair("CLAUDE_CONFIG_DIR", &dir));
+            env.push(pair("CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL", "1"));
+            env.extend(claude_env(m));
+            args = approval.claude_args();
+            args.push("--allow-dangerously-skip-permissions".into()); // lets Shift+Tab reach it
+            // Agents that it starts do not get the first, but most get the second.
+            let about = around.told();
+            files::create_dir(&dir.join("rules"))?;
+            files::write(&dir.join("rules/sandbox.md"), about.as_bytes())?;
+            args.extend(["--append-system-prompt".into(), about]);
+            if let Some(address) = &around.search {
+                args.extend(claude_search(address)?);
+            }
+        }
+        Tool::Opencode => {
+            let mut config = opencode_config(m);
+            config["permission"] = approval.opencode();
+            if !around.internet {
+                config["permission"]["webfetch"] = "deny".into();
+            }
+            if let Some(address) = &around.search {
+                config["mcp"] = opencode_search(address)?;
+            }
+            if around.read_only {
+                config["permission"]["edit"] = "deny".into();
+            }
+            let about = data.join("config/opencode/sandbox.md");
+            files::create_dir(&data.join("config/opencode"))?;
+            files::write(&about, around.told().as_bytes())?;
+            config["instructions"] = json!([about]);
+            write_json(&data.join("config/opencode/opencode.json"), &config)?;
+            env.extend(opencode_folders(data));
+        }
+    }
+    Ok(Start { env, args })
+}
+
+/// Folders in the session that are not worth keeping.
+pub const NOT_KEPT: [&str; 2] = ["tmp", "cache"];
+
+/// Without the sandbox: the internet, web search and all files. By default with settings and
+/// history of its own, kept by spr; or with the user's.
+pub fn open(tool: Tool, m: &Model, my_settings: bool, approval: Approval, search: Option<&str>) -> Result<Start> {
+    let mut env = env_without(|n| {
+        n.starts_with("ANTHROPIC_")
+            || ["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDECODE", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"]
+                .contains(&n)
+            || (!my_settings && (n == "CLAUDE_CONFIG_DIR" || n.starts_with("OPENCODE") || n.starts_with("XDG_")))
+    });
+    // A proxy for the internet must not get the requests to ours.
+    let direct = std::env::var("NO_PROXY").unwrap_or_default();
+    env.push(pair("NO_PROXY", format!("127.0.0.1,localhost,{direct}").trim_end_matches(',')));
+    let dir = open_dir(tool);
+    let mut args = vec![];
+    match tool {
+        Tool::Claude => {
+            let settings = json!({"skipWebFetchPreflight": true});
+            args = approval.claude_args();
+            if !my_settings {
+                claude_first_run(&dir)?;
+                env.push(pair("CLAUDE_CONFIG_DIR", dir));
+            }
+            env.extend(claude_env(m));
+            if let Some(address) = search {
+                args.extend(claude_search(address)?);
+            }
+            // Anthropic's web search runs on their servers and cannot work with another
+            // model; "web" replaces it. Opening pages works, minus a check that would
+            // ask Anthropic about every site.
+            args.extend(["--settings".into(), settings.to_string(), "--disallowedTools=WebSearch".into()]);
+        }
+        Tool::Opencode => {
+            let mut config = opencode_config(m);
+            if approval != Approval::Own {
+                config["permission"] = approval.opencode();
+            }
+            if !my_settings {
+                files::create_dir(&dir)?;
+                env.extend(opencode_folders(&dir));
+            }
+            if let Some(address) = search {
+                config["mcp"] = opencode_search(address)?;
+            }
+            env.push(pair("OPENCODE_CONFIG_CONTENT", config.to_string()));
+        }
+    }
+    Ok(Start { env, args })
+}
+
+/// What spr keeps without the sandbox.
+fn open_dir(tool: Tool) -> PathBuf {
+    config::data_dir().join("open").join(tool.name())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secure_mode_hides_the_web_and_names_only_our_model() {
+        let dir = files::temp_dir(&std::env::temp_dir(), "spr-test-").unwrap();
+        let m = Model { url: "http://127.0.0.1:1".into(), key: "k".into(), name: "qwen4".into(), context: 4096 };
+        let mut around = Around { read_only: false, internet: false, search: None };
+        let start = secure(Tool::Claude, &m, Approval::Auto, &around, &dir).unwrap();
+        let get = |name: &str| start.env.iter().rev().find(|(n, _)| n == name).map(|(_, v)| v.to_str().unwrap());
+        assert_eq!(get("ANTHROPIC_BASE_URL"), Some("http://127.0.0.1:1"));
+        assert_eq!(get("ANTHROPIC_DEFAULT_OPUS_MODEL"), Some("qwen4"));
+        assert_eq!(get("CLAUDE_CONFIG_DIR"), dir.join("claude").to_str());
+        let told = std::fs::read_to_string(dir.join("claude/rules/sandbox.md")).unwrap();
+        assert!(told.contains("No internet") && told.contains("only the project folder can be changed"));
+        assert!(start.args.contains(&told));
+        around.read_only = true;
+        secure(Tool::Opencode, &m, Approval::Manual, &around, &dir).unwrap();
+        let config = std::fs::read_to_string(dir.join("config/opencode/opencode.json")).unwrap();
+        let config: Value = serde_json::from_str(&config).unwrap();
+        assert_eq!(config["permission"]["edit"], "deny", "read-only");
+        let told = std::fs::read_to_string(config["instructions"][0].as_str().unwrap()).unwrap();
+        assert!(told.contains("No internet") && told.contains("**Read-only:**"));
+        assert_eq!((&config["permission"]["webfetch"], &config["model"]), (&json!("deny"), &json!("home/qwen4")));
+        // With the internet, everything but the model goes through the proxy.
+        around = Around { read_only: false, internet: true, search: Some("http://127.0.0.1:1/k".into()) };
+        let start = secure(Tool::Claude, &m, Approval::Bypass, &around, &dir).unwrap();
+        let get = |name: &str| start.env.iter().rev().find(|(n, _)| n == name).map(|(_, v)| v.to_str().unwrap());
+        assert_eq!(
+            (get("HTTPS_PROXY"), get("NO_PROXY")),
+            (Some("http://spr:k@127.0.0.1:1"), Some("127.0.0.1,localhost"))
+        );
+        let told = std::fs::read_to_string(dir.join("claude/rules/sandbox.md")).unwrap();
+        assert!(told.contains("public websites") && !told.contains("No internet"), "{told}");
+        assert!(start.args.contains(&"--mcp-config".into()));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

@@ -1,0 +1,321 @@
+//! The model PCs a user can reach, through the control server or over SSH.
+
+use crate::{
+    bench,
+    config::{Direct, SshPc},
+    server::Server,
+    ssh::Ssh,
+    term,
+};
+use anyhow::{Context, Result, bail};
+use fleet_common::{
+    api::{self, Model},
+    printable,
+};
+use std::{sync::Arc, time::Duration};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum State {
+    Ready,
+    Loading,
+    /// On, with nothing loaded.
+    On,
+    InUse,
+    Waking,
+    /// Off, and can be woken.
+    Off,
+    Unreachable,
+}
+
+impl State {
+    pub fn words(self) -> &'static str {
+        match self {
+            State::Ready => "ready",
+            State::Loading => "loading the model",
+            State::On => "on",
+            State::InUse => "needed by its owner",
+            State::Waking => "waking up",
+            State::Off => "off",
+            State::Unreachable => "not reachable",
+        }
+    }
+
+    pub fn usable(self) -> bool {
+        matches!(self, State::Ready | State::Loading | State::On)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum Way {
+    /// The gateway's address, the server that lists it, and its name there.
+    Gateway {
+        url: String,
+        server: Arc<Server>,
+        node: String,
+    },
+    Ssh(SshPc),
+}
+
+#[derive(Clone, Debug)]
+pub struct Pc {
+    pub name: String,
+    pub way: Way,
+    pub state: State,
+    /// What it offers; the first is the usual one. Known only while it is on.
+    pub models: Vec<Model>,
+    /// Someone is sitting at it.
+    pub person: bool,
+    pub context: u64,
+    pub card: Option<Card>,
+}
+
+/// A graphics card and how much of its memory is taken.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Card {
+    pub name: String,
+    pub used_gb: i64,
+    pub total_gb: i64,
+}
+
+impl Card {
+    pub fn new(name: &str, used_mib: i64, total_mib: i64) -> Self {
+        let gb = |mib: i64| (mib + 512) / 1024;
+        let name = printable(name.trim_start_matches("NVIDIA ").trim_start_matches("GeForce "));
+        Self { name, used_gb: gb(used_mib), total_gb: gb(total_mib) }
+    }
+}
+
+impl Pc {
+    /// `several`: with more than one server, the name says which one it is from.
+    fn from_server(n: api::Node, server: &Arc<Server>, several: bool) -> Self {
+        let state = match &n.status {
+            Some(s) if s.busy_owner => State::InUse,
+            Some(s) => match s.engine.as_str() {
+                "ready" => State::Ready,
+                "starting" => State::Loading,
+                _ => State::On,
+            },
+            None if n.waking => State::Waking,
+            None if n.wakeable => State::Off,
+            None => State::Unreachable,
+        };
+        let (mut models, mut context, mut card, mut person) = (vec![], 0, None, false);
+        if let Some(s) = n.status {
+            card = s.gpus.first().map(|g| Card::new(&g.name, g.used_mib, g.total_mib));
+            (models, context, person) = (known(s.models), s.context, s.person);
+        }
+        let node = printable(&n.name);
+        let name = if several { format!("{node}@{}", server.login.name) } else { node };
+        let way = Way::Gateway { url: n.url, server: server.clone(), node: n.name };
+        Pc { name, way, state, models, person, context, card }
+    }
+
+    /// The state, and for a PC that can be used, whether someone is at it.
+    pub fn words(&self) -> String {
+        match self.state.usable() {
+            true => format!("{}, {}", self.state.words(), if self.person { "in use" } else { "idle" }),
+            false => self.state.words().into(),
+        }
+    }
+
+    pub fn line(&self) -> String {
+        let card = self.card.as_ref().map(|c| format!("{}, {} of {} GB used", c.name, c.used_gb, c.total_gb));
+        let detail: Vec<String> = self.models.iter().map(about).chain(card).collect();
+        format!("{:<14} {:<21} {}", self.name, self.words(), detail.join(" · ")).trim_end().into()
+    }
+}
+
+/// A model in a few words: its name, size and speed, as far as they are known.
+pub fn about(m: &Model) -> String {
+    let figures = figures(m);
+    if figures.is_empty() { m.name.clone() } else { format!("{} ({})", m.name, figures.join(", ")) }
+}
+
+pub fn figures(m: &Model) -> Vec<String> {
+    let size = (m.size_gb > 0).then(|| format!("{} GB", m.size_gb));
+    let speed = (m.tok_s > 0).then(|| format!("{} tok/s", m.tok_s));
+    size.into_iter().chain(speed).collect()
+}
+
+/// The models whose names are only names.
+pub fn known(models: Vec<Model>) -> Vec<Model> {
+    models.into_iter().filter(|m| plain_model(&m.name)).collect()
+}
+
+/// Whether a model's name is only a name. It comes from the model PC and ends up in the
+/// agent's settings, where opencode would replace "{file:...}" by that file's content.
+fn plain_model(name: &str) -> bool {
+    name.len() <= 100 && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:/".contains(c))
+}
+
+/// Every PC with its state now, and what went wrong if a server did not answer.
+pub async fn list(servers: &[Arc<Server>], direct: &Direct, ssh: &Ssh) -> (Vec<Pc>, Option<String>) {
+    let mut looks = tokio::task::JoinSet::new();
+    for (i, pc) in direct.pcs.iter().cloned().enumerate() {
+        let ssh = ssh.clone();
+        looks.spawn(async move { (i, ssh.look(&pc).await) });
+    }
+    let several = servers.len() > 1;
+    let mut asks = tokio::task::JoinSet::new();
+    for (i, server) in servers.iter().cloned().enumerate() {
+        asks.spawn(async move { (i, server.nodes().await, server) });
+    }
+    let mut answers = asks.join_all().await;
+    answers.sort_by_key(|(i, ..)| *i);
+    let (mut pcs, mut trouble) = (vec![], None);
+    for (_, answer, server) in answers {
+        match answer {
+            Ok(nodes) => pcs.extend(nodes.into_iter().map(|n| Pc::from_server(n, &server, several))),
+            Err(e) if several => trouble = Some(format!("{}: {e:#}", server.login.name)),
+            Err(e) => trouble = Some(format!("{e:#}")),
+        }
+    }
+    let mut over_ssh = looks.join_all().await;
+    over_ssh.sort_by_key(|(i, _)| *i);
+    pcs.extend(over_ssh.into_iter().map(|(_, pc)| pc));
+    bench::fill_in(&mut pcs);
+    (pcs, trouble)
+}
+
+/// The best PC to use now: one nobody is at, then one that is ready, then the one with
+/// the most free memory.
+fn best(pcs: &[Pc]) -> Option<&Pc> {
+    pcs.iter()
+        .filter(|p| p.state.usable())
+        .max_by_key(|p| (!p.person, p.state == State::Ready, p.card.as_ref().map_or(0, |c| c.total_gb - c.used_gb)))
+}
+
+/// Turns a PC on if it is off, and waits until it can be used.
+pub async fn wake(pc: &Pc, ssh: &Ssh) -> Result<Pc> {
+    let woken = match &pc.way {
+        Way::Ssh(to) => {
+            ssh.wake(to).await?;
+            ssh.look(to).await
+        }
+        Way::Gateway { server, node, .. } => Pc { name: pc.name.clone(), ..wake_by_server(node, server).await? },
+    };
+    if !woken.state.usable() {
+        bail!("{} is {}", woken.name, woken.state.words());
+    }
+    Ok(woken)
+}
+
+async fn wake_by_server(name: &str, server: &Arc<Server>) -> Result<Pc> {
+    server.wake(name).await?;
+    for _ in 0..48 {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let Ok(nodes) = server.nodes().await else { continue };
+        if let Some(n) = nodes.into_iter().find(|n| n.name == name && n.status.is_some()) {
+            return Ok(Pc::from_server(n, server, false));
+        }
+    }
+    bail!("{name} did not come online within 4 minutes")
+}
+
+/// The PC to use for a command: the one asked for, or the best one. If it is off,
+/// offers to wake it.
+pub async fn choose(name: Option<&str>, servers: &[Arc<Server>], direct: &Direct, ssh: &Ssh) -> Result<Pc> {
+    let (mut pcs, trouble) = list(servers, direct, ssh).await;
+    if let Some(name) = name {
+        pcs.retain(|p| p.name == name);
+    }
+    if let Some(pc) = best(&pcs) {
+        return Ok(pc.clone());
+    }
+    if let Some(trouble) = trouble {
+        bail!(trouble);
+    }
+    let first = pcs.first().with_context(|| match name {
+        Some(name) => format!("there is no PC called {name} for you"),
+        None => "there are no PCs for you yet".into(),
+    })?;
+    let off = pcs.iter().find(|p| matches!(p.state, State::Off | State::Waking));
+    if let Some(pc) = off
+        && term::confirm(&format!("{} is {}. Wake it?", pc.name, pc.state.words()))
+    {
+        eprintln!("Waking {}. This can take a few minutes...", pc.name);
+        return wake(pc, ssh).await;
+    }
+    if pcs.len() == 1 {
+        bail!("{} is {}", first.name, first.state.words());
+    }
+    pcs.iter().for_each(|p| eprintln!("  {}", p.line()));
+    bail!("no PC can be used right now")
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use crate::config::Login;
+
+    pub fn server() -> Arc<Server> {
+        let login =
+            Login { name: "home".into(), url: "https://192.0.2.9:9443".into(), ca: "".into(), user: "alice".into() };
+        Arc::new(Server::new(login, fleet_common::sign::SigningKey::generate()).unwrap())
+    }
+
+    pub fn model(name: &str) -> Model {
+        Model { name: name.into(), ..Model::default() }
+    }
+
+    pub fn pc(name: &str, state: State, used_gb: i64) -> Pc {
+        let on = state.usable() || state == State::InUse;
+        let card = on.then(|| Card { name: "RTX 4090".into(), used_gb, total_gb: 24 });
+        let way = Way::Gateway { url: "https://192.0.2.1:8443".into(), server: server(), node: name.into() };
+        Pc {
+            name: name.into(),
+            way,
+            state,
+            models: on.then(|| model("qwen4")).into_iter().collect(),
+            person: false,
+            context: 0,
+            card,
+        }
+    }
+
+    #[test]
+    fn the_best_pc() {
+        let pcs = [pc("a", State::On, 4), pc("b", State::InUse, 0), pc("c", State::Ready, 22), pc("d", State::Off, 0)];
+        assert_eq!(best(&pcs).unwrap().name, "c");
+        assert_eq!(best(&pcs[..2]).unwrap().name, "a");
+        assert!(best(&pcs[1..2]).is_none());
+        let mut pcs = pcs;
+        pcs[2].person = true;
+        assert_eq!(best(&pcs).unwrap().name, "a", "leaves the person at the other one alone");
+    }
+
+    #[test]
+    fn states_from_the_server() {
+        let node = |status: serde_json::Value, waking, wakeable| {
+            let n =
+                serde_json::json!({"name": "a", "url": "", "waking": waking, "wakeable": wakeable, "status": status});
+            Pc::from_server(serde_json::from_value(n).unwrap(), &server(), false)
+        };
+        let sly = |model: &str| {
+            let status = serde_json::json!({"engine": "ready", "models": [{"name": model}], "context": 1, "busy_owner": false, "person": false,
+                "gpus": [{"name": "\u{1b}]0;title\u{7}", "total_mib": 1024, "used_mib": 0}]});
+            node(status, false, false)
+        };
+        assert!(sly("{file:~/.ssh/id_ed25519}").models.is_empty());
+        assert_eq!(sly("\u{1b}[2J").line(), "a              ready, idle           ]0;title, 0 of 1 GB used");
+        assert_eq!(sly("org/Model-4.1:latest").models, [model("org/Model-4.1:latest")]);
+        let status = |engine: &str, busy: bool| {
+            serde_json::json!({"engine": engine, "models": [{"name": "qwen4", "size_gb": 34, "tok_s": 450}], "context": 4096,
+                "busy_owner": busy, "person": true,
+                "gpus": [{"name": "NVIDIA GeForce RTX 0000", "total_mib": 24564, "used_mib": 1000}]})
+        };
+        let ready = node(status("ready", false), false, true);
+        assert_eq!(
+            ready.line(),
+            "a              ready, in use         qwen4 (34 GB, 450 tok/s) · RTX 0000, 1 of 24 GB used"
+        );
+        let n = serde_json::from_value(
+            serde_json::json!({"name": "a", "url": "", "waking": false, "wakeable": true, "status": null}),
+        );
+        assert_eq!(Pc::from_server(n.unwrap(), &server(), true).name, "a@home");
+        assert_eq!(node(status("ready", true), false, true).state, State::InUse);
+        assert_eq!(node(().into(), true, true).state, State::Waking);
+        assert_eq!(node(().into(), false, true).state, State::Off);
+        assert_eq!(node(().into(), false, false).state, State::Unreachable);
+    }
+}

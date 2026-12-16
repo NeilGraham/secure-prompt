@@ -1,0 +1,37 @@
+[Unit]
+Description=Secure Prompt gateway and engine supervisor
+After=network-online.target tailscaled.service
+Wants=network-online.target tailscaled.service
+
+[Service]
+User=llm-svc
+Group=llm-svc
+ExecStart=/opt/fleet/fleet-node --config /etc/fleet/node.json
+Restart=always
+RestartSec=10
+UMask=0077
+# Basalt writes a per-request log under $HOME: keep it in RAM, gone at stop.
+RuntimeDirectory=fleet-node
+RuntimeDirectoryMode=0700
+Environment=HOME=/run/fleet-node
+# Never write a memory dump (it could hold prompts) to disk.
+LimitCORE=0
+# Basalt page-locks the 10.7 GiB n-gram table.
+LimitMEMLOCK=infinity
+KillMode=control-group
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/log/fleet /var/lib/fleet-node
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+# The engine needs the GPU: do not set PrivateDevices.
+SupplementaryGroups=video render
+
+[Install]
+WantedBy=multi-user.target

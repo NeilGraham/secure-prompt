@@ -1,0 +1,13 @@
+
+  Secure Prompt 1.0.0  ·  alice
+
+  ✓ Connected as alice
+  ✓ The sandbox works
+
+  ◓ Downloading Claude Code…  12s
+
+    ━━━━━━━━━━━━━━━━━━──────────────────────  45%  143 of 315 MB
+
+  spr keeps this copy to itself.
+
+  Esc to stop

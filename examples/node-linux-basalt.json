@@ -1,0 +1,31 @@
+{
+  "bundle": "/etc/fleet/bundle.json",
+  "log": "/var/log/fleet/fleet-node.log",
+  "engine": {
+    "kind": "basalt",
+    "cmd": "/opt/basalt/current/bin/basalt",
+    "args": [
+      "serve",
+      "--config",
+      "/etc/fleet/basalt_config.json",
+      "--api-key-file",
+      "/etc/fleet/basalt-api-key.txt"
+    ],
+    "dir": "/opt/basalt/current",
+    "url": "http://127.0.0.1:8090",
+    "api_key_file": "/etc/fleet/basalt-api-key.txt",
+    "log": "/var/log/fleet/engine.log",
+    "models": [
+      { "name": "qwen4", "size_gb": 0, "tok_s": 0 }
+    ],
+    "context": 262144
+  },
+  "owner": {
+    "flag_file": "/run/fleet-owner",
+    "gpu_busy_pct": 40,
+    "show_presence": true
+  },
+  "idle_stop_minutes": 30,
+  "start_on_boot": false,
+  "max_concurrent_per_user": 2
+}

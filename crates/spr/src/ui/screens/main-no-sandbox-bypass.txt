@@ -1,0 +1,21 @@
+
+  Secure Prompt 1.0.0  ·  alice
+
+    PC        ✓ ● gaming-pc  1 of 5
+
+                Status     ● ready, and nobody is using it
+                Graphics   RTX 4090  ━━━━━━────  14 of 24 GB in use
+                Model      qwen4
+                Through    home, as alice
+
+    Model     ✓ qwen4
+    Tool      ✓ Claude Code    opencode
+    Sandbox     On  ✓ ▲ Off          It can reach and change everything
+    Settings  ✓ Separate    My own   A clean profile that spr keeps
+  ❯ Approval    Manual    Accept edits    Plan    Auto  ✓ Bypass
+    Folder      /home/alice/code/website
+    Chat      ✓ New    Continue      Kept unencrypted
+
+  It never asks, and can change or delete any of your files.
+
+  Enter to start · ↑↓ move · ←→ change · ? more · q quit

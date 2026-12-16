@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "models": [
+    {
+      "model": "/opt/basalt/models/Qwen4-35B-A3B-NVFP4.basalt",
+      "alias": "qwen4",
+      "kv": "int8",
+      "max-context": 262144,
+      "max-running": 2,
+      "ple-io": "ram",
+      "vram-reserve-mib": 2560,
+      "ram-reserve-mib": 25600,
+      "pool-workers": 12
+    }
+  ],
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8090,
+    "totals-file": "off"
+  }
+}

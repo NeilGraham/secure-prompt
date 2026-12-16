@@ -1,0 +1,16 @@
+
+  Secure Prompt 1.0.0  ·  alice
+
+  ✓ Connected as alice
+
+  The sandbox needs bubblewrap, which is not installed.
+  It installs the small program "bubblewrap" from your system's own packages. Installing
+  programs needs your administrator password.
+
+    sudo apt-get update &&
+      sudo apt-get install -y bubblewrap
+
+  ❯ 1. Run this command now
+    2. Not now
+
+  Enter to confirm · ↑↓ to move · Esc to cancel

@@ -1,0 +1,14 @@
+// Tailscale access rules. Tailscale's default policy lets every device reach every
+// port, and that includes people you share a machine with. Before sharing, replace
+//     {"src": ["*"], "dst": ["*"], "ip": ["*"]},
+// in your policy's "grants" with these, using your machines' tailnet addresses.
+{
+    "grants": [
+        // Your own devices: full access.
+        {"src": ["autogroup:member"], "dst": ["*"], "ip": ["*"]},
+
+        // People you share machines with: only the control server and the gateways.
+        {"src": ["autogroup:shared"], "dst": ["100.64.0.10"], "ip": ["tcp:9443"]},
+        {"src": ["autogroup:shared"], "dst": ["100.64.0.21", "100.64.0.22"], "ip": ["tcp:8443"]},
+    ],
+}

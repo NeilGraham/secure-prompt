@@ -1,0 +1,3 @@
+#!/bin/sh
+# Runs fleet-server's admin commands as the user that owns its data.
+exec sudo -u fleet /usr/local/bin/fleet-server "$@"

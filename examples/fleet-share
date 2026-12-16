@@ -1,0 +1,8 @@
+#!/bin/sh
+# fleet-share pause|resume|status : let others use this PC's GPU, or not (until reboot).
+case "$1" in
+  pause)  touch /run/fleet-owner/manual && echo "AI sharing paused." ;;
+  resume) rm -f /run/fleet-owner/manual && echo "AI sharing on." ;;
+  status) [ -n "$(ls -A /run/fleet-owner 2>/dev/null)" ] && echo "paused: $(ls /run/fleet-owner | tr '\n' ' ')" || echo "sharing" ;;
+  *) echo "usage: fleet-share pause|resume|status"; exit 2 ;;
+esac

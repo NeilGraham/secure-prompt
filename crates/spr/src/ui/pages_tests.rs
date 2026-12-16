@@ -1,0 +1,437 @@
+//! Every page at two sizes, compared with the files in `screens` (`-large` only where
+//! the larger window looks different). After a wanted
+//! change, run the tests with UPDATE_SCREENS=1 and look at the difference.
+
+use super::*;
+use crate::run::Mode;
+use crate::{
+    config::{Last, Login},
+    pcs::tests::pc,
+    ui::{
+        app::{Do, Field, choose as choose_page, expand},
+        paint::{Colours, Look},
+    },
+};
+use crossterm::event::KeyCode;
+use fleet_common::api::Model;
+use std::path::PathBuf;
+
+const PLAIN: Look = Look { colours: Colours::True, light: false, unicode: true };
+
+fn login(name: &str) -> Login {
+    Login { name: name.into(), url: "https://100.64.0.10:9443".into(), ca: "".into(), user: "alice".into() }
+}
+
+fn app(page: Page) -> App {
+    let mut a = App::new(PLAIN, page, Last::default(), "/home/alice/code/website".into());
+    (a.servers, a.unlocked) = (vec![login("home")], true);
+    a.clock = Duration::from_secs(100);
+    let mut studio = pc("studio", State::InUse, 22);
+    studio.card.as_mut().unwrap().name = "RTX 5090".into();
+    let mut office = pc("office-pc", State::On, 1);
+    office.person = true;
+    a.set_pcs(
+        vec![
+            pc("gaming-pc", State::Ready, 14),
+            office,
+            studio,
+            pc("attic", State::Off, 0),
+            pc("old-laptop", State::Unreachable, 0),
+        ],
+        None,
+    );
+    a
+}
+
+fn text(app: &App, columns: usize, rows: usize) -> String {
+    let lines = draw(app, columns, rows);
+    assert!(lines.len() <= rows, "{} lines in {rows} rows", lines.len());
+    let lines = lines.iter().map(|l| l.iter().map(|(_, t)| t.as_str()).collect::<String>());
+    lines
+        .inspect(|l| assert!(width(l) <= columns.max(80), "too wide: {l}"))
+        .map(|l| l.trim_end().replace(VERSION, "1.0.0") + "\n")
+        .collect()
+}
+
+fn check(name: &str, app: &App) {
+    for (columns, rows) in [(80, 24), (120, 40)] {
+        let got = text(app, columns, rows);
+        let path = |size: &str| format!("{}/src/ui/screens/{name}{size}.txt", env!("CARGO_MANIFEST_DIR"));
+        let read = |size| std::fs::read_to_string(path(size)).map(|t| t.replace("\r\n", "\n"));
+        let large = if columns > 80 { "-large" } else { "" };
+        if std::env::var_os("UPDATE_SCREENS").is_some() {
+            let _ = std::fs::remove_file(path(large));
+            if large.is_empty() || read("").unwrap() != got {
+                std::fs::write(path(large), &got).unwrap();
+            }
+        }
+        let want = read(large).or(read("")).unwrap_or_default();
+        assert_eq!(got, want, "{name} looks different; see the top of this file");
+        // The last line, with the keys, must be there at any size.
+        assert!(got.trim_end().lines().last().unwrap().contains(['·', 'E']), "{got}");
+    }
+}
+
+fn busy(doing: &str, hint: &str, seconds: u64, progress: Option<(u64, u64)>) -> Page {
+    let since = Duration::from_secs(100 - seconds);
+    Page::Busy(Busy { doing: doing.into(), hint: hint.into(), since, progress, can_stop: true })
+}
+
+#[test]
+fn main_page() {
+    let mut a = app(Page::Main);
+    check("main", &a);
+    a.key(KeyCode::Char('s'));
+    check("main-no-sandbox", &a);
+    a.key(KeyCode::Char('s'));
+    (a.read_only, a.internet) = (true, true);
+    check("main-read-only-internet", &a);
+    (a.read_only, a.internet, a.row) = (false, false, Row::Pc);
+    a.pc = "attic".into();
+    check("main-off", &a);
+    a.pcs = None;
+    check("main-loading", &a);
+    a.set_pcs(
+        vec![],
+        Some("The server cannot be reached. Is your network connected, for example Tailscale? Trying again.".into()),
+    );
+    check("main-offline", &a);
+    a.set_pcs(vec![], None);
+    check("main-none", &a);
+    a.set_pcs((0..30).map(|i| pc(&format!("pc-{i:02}"), State::On, i % 24)).collect(), None);
+    a.pc = "pc-17".into();
+    check("main-many", &a);
+}
+
+#[test]
+fn a_pc_with_several_models() {
+    let mut a = app(Page::Main);
+    let pcs = a.pcs.as_mut().unwrap();
+    let m = |name: &str, size_gb, tok_s| Model { name: name.into(), size_gb, tok_s };
+    pcs[0].models = vec![m("qwen4", 34, 690), m("deepseek", 260, 27), m("new", 12, 0)];
+    pcs[0].context = 262144;
+    assert_eq!(a.options().model.as_deref(), Some("qwen4"), "the first is the usual one");
+    press(&mut a, &[KeyCode::Down, KeyCode::Right]);
+    assert_eq!(a.options().model.as_deref(), Some("deepseek"));
+    check("main-models", &a);
+    press(&mut a, &[KeyCode::Left, KeyCode::Left]);
+    assert_eq!((a.options().model.as_deref(), a.last().model.as_str()), (Some("new"), "new"));
+    // Compared side by side.
+    press(&mut a, &[KeyCode::Enter, KeyCode::Up]);
+    check("models", &a);
+    press(&mut a, &[KeyCode::Enter]);
+    assert!(matches!(a.page, Page::Main) && a.model == "deepseek");
+    // A PC without the wanted model gets its own usual one.
+    a.pc = "office-pc".into();
+    assert_eq!(a.options().model.as_deref(), Some("qwen4"));
+}
+
+#[test]
+fn setup_pages() {
+    let field = |s: &str| Field(s.into());
+    check("invite", &app(Page::Invite { typed: field(""), wrong: None, later: false }));
+    let wrong = Some("the invite is damaged; copy it again".into());
+    check("invite-wrong", &app(Page::Invite { typed: field(""), wrong, later: false }));
+    let (first, second) = (field("correct horse battery"), field("correct horse"));
+    let mut a = app(Page::Choose { first, second, repeat: true, wrong: None, why: Why::Joining });
+    a.welcome = "You are alice on home. ".into();
+    check("choose", &a);
+    check("password", &app(Page::Password { typed: field("1234567"), wrong: None, later: false }));
+    let wrong = Some("That is not the password. Try again.".into());
+    check("password-wrong", &app(Page::Password { typed: field(""), wrong, later: false }));
+    let mut a = app(Page::Ask(Ask {
+        title: "The sandbox needs bubblewrap, which is not installed.".into(),
+        text: vec!["It installs the small program \"bubblewrap\" from your system's own packages. Installing programs needs your administrator password.".into()],
+        command: Some("sudo apt-get update && sudo apt-get install -y bubblewrap".into()),
+        yes: "Run this command now".into(),
+        no: "Not now".into(),
+        at_yes: true,
+        then: Do::Fix,
+    }));
+    a.steps = vec!["Connected as alice".into()];
+    check("repair", &a);
+    a.steps.push("The sandbox works".into());
+    a.page = busy("Downloading Claude Code", "spr keeps this copy to itself.", 12, Some((143, 315)));
+    check("download", &a);
+}
+
+#[test]
+fn other_pages() {
+    check("more", &app(Page::More { at: 0 }));
+    check("keys", &app(Page::Keys));
+    check("waking", &app(busy("Waking attic", "A PC usually needs one to three minutes to start.", 72, None)));
+    let found = ["/srv/projects/api", "/srv/projects/shop", "/srv/projects/website"].map(String::from).into();
+    check("folder", &app(Page::Folder { typed: Field("/srv/projects/".into()), found, at: 1 }));
+    let text = vec!["cannot reach gaming-pc: no answer".into()];
+    check("failed", &app(Page::Tell { good: false, title: "Claude Code could not be started".into(), text }));
+}
+
+#[test]
+fn a_small_window_says_so() {
+    assert!(text(&app(Page::Main), 60, 20).contains("60 by 20"));
+    text(&app(Page::Main), 10, 2);
+}
+
+#[test]
+fn plain_terminals_get_plain_characters() {
+    let mut a = app(Page::Main);
+    a.look.unicode = false;
+    assert!(text(&a, 80, 24).is_ascii(), "{}", text(&a, 80, 24));
+}
+
+#[test]
+fn secrets_are_never_shown() {
+    for mut page in [
+        Page::Invite { typed: Field::default(), wrong: None, later: false },
+        choose_page(Why::Starting),
+        Page::Password { typed: Field::default(), wrong: None, later: true },
+    ] {
+        let mut a = app(Page::Main);
+        std::mem::swap(&mut a.page, &mut page);
+        a.paste("sesame-sesame");
+        "open".chars().for_each(|c| drop(a.key(KeyCode::Char(c))));
+        let shown = text(&a, 80, 24);
+        assert!(!shown.contains("sesame") && !shown.contains("sesameopen"), "{shown}");
+    }
+}
+
+// --- what the keys do ---
+
+fn press(a: &mut App, keys: &[KeyCode]) -> Option<Do> {
+    keys.iter().map(|k| a.key(*k)).last().flatten()
+}
+
+#[test]
+fn password_then_enter_starts_in_the_sandbox() {
+    let mut a = app(Page::Password { typed: Field::default(), wrong: None, later: false });
+    a.paste("pass");
+    assert_eq!(press(&mut a, &[KeyCode::Enter]), Some(Do::Open("pass".into())));
+    a.page = Page::Main;
+    assert_eq!(press(&mut a, &[KeyCode::Enter]), Some(Do::Start));
+    let o = a.options();
+    assert_eq!((o.mode, o.pc.as_deref(), o.tool), (SAFE, Some("gaming-pc"), Tool::Claude));
+    assert!(o.extra.is_empty());
+}
+
+const SAFE: Mode = Mode::Sandbox { read_only: false, internet: false };
+
+/// Up and down only move; left and right only change.
+#[test]
+fn choices_end_up_in_the_options() {
+    use KeyCode::*;
+    let mut a = app(Page::Main);
+    press(&mut a, &[Down, Down, Down, Down, Down, Up, Up, Up, Up, Up]);
+    assert_eq!((a.pc.as_str(), a.row, a.options().mode), ("gaming-pc", Row::Pc, SAFE), "moving changes nothing");
+    press(&mut a, &[Right, Down, Down, Right, Down, Right, Down, Right, Down, Down, Down, Right]);
+    let o = a.options();
+    assert_eq!(o.pc.as_deref(), Some("office-pc"));
+    assert_eq!((o.tool, o.mode), (Tool::Opencode, Mode::Open { my_settings: true }));
+    assert_eq!(o.extra, ["--continue"]);
+    press(&mut a, &[Down]);
+    assert_eq!(a.row, Row::Pc, "and round again");
+    press(&mut a, &[Left, Left]);
+    assert_eq!(a.pc, "old-laptop");
+    // A missing sandbox is not among what is remembered.
+    let next = App::new(PLAIN, Page::Main, a.last(), ".".into());
+    assert_eq!((next.pc.as_str(), next.tool, next.options().mode), ("old-laptop", Tool::Opencode, SAFE));
+}
+
+#[test]
+fn what_the_sandbox_lets_through() {
+    let mut a = app(Page::Main);
+    a.row = Row::Edits;
+    press(&mut a, &[KeyCode::Right, KeyCode::Down, KeyCode::Right]);
+    assert_eq!(a.options().mode, Mode::Sandbox { read_only: true, internet: true });
+    assert!(!a.approval_choices().contains(&crate::agent::Approval::Edits));
+    let next = App::new(PLAIN, Page::Main, a.last(), ".".into());
+    assert_eq!(next.options().mode, SAFE, "always the start");
+    // Without a sandbox there is nothing to choose there.
+    a.key(KeyCode::Char('s'));
+    assert!(!a.rows().contains(&Row::Edits) && !a.rows().contains(&Row::Internet));
+}
+
+#[test]
+fn a_pc_that_cannot_be_used_does_not_start() {
+    let mut a = app(Page::Main);
+    for (name, says) in [("studio", "needed by its owner right now"), ("old-laptop", "cannot be reached")] {
+        a.pc = name.into();
+        assert_eq!(a.key(KeyCode::Enter), None);
+        assert!(text(&a, 80, 24).contains(says));
+    }
+    a.pc = "attic".into();
+    assert_eq!(a.key(KeyCode::Enter), Some(Do::Start), "it is woken first");
+    a.set_pcs(vec![], None);
+    assert_eq!(a.key(KeyCode::Enter), None);
+}
+
+#[test]
+fn updates_keep_the_choice() {
+    let mut a = app(Page::Main);
+    a.pc = "attic".into();
+    a.set_pcs(vec![pc("gaming-pc", State::Ready, 1), pc("attic", State::Waking, 0)], None);
+    assert_eq!(a.pc, "attic");
+    a.set_pcs(vec![pc("gaming-pc", State::Ready, 1)], None);
+    assert_eq!(a.pc, "gaming-pc");
+}
+
+#[test]
+fn how_much_it_asks() {
+    use crate::agent::Approval::*;
+    let mut a = app(Page::Main);
+    assert_eq!(a.approval(), Bypass);
+    press(&mut a, &[KeyCode::Char('a'), KeyCode::Left, KeyCode::Left]);
+    assert_eq!(a.approval(), Auto);
+    check("main-approval", &a);
+    let next = App::new(PLAIN, Page::Main, a.last(), ".".into());
+    assert_eq!(next.approval(), Auto, "remembered for the sandbox");
+    // Without one it asks until told otherwise, each time.
+    a.key(KeyCode::Char('s'));
+    assert_eq!(a.approval(), Manual);
+    press(&mut a, &[KeyCode::Char('a'), KeyCode::Left, KeyCode::Left]);
+    assert_eq!(a.approval(), Bypass);
+    check("main-no-sandbox-bypass", &a);
+    let mut next = App::new(PLAIN, Page::Main, a.last(), ".".into());
+    next.open = true;
+    assert_eq!(next.approval(), Manual);
+    // What a tool does not have is not offered.
+    next.open = false;
+    next.approvals[0] = Some(Plan);
+    next.tool = Tool::Opencode;
+    assert_eq!((next.approval(), next.approval_choices()), (Bypass, &[Manual, Bypass][..]));
+    next.open = true;
+    next.my_settings = true;
+    assert_eq!(next.approval(), Own);
+}
+
+#[test]
+fn how_long_the_model_stays() {
+    let mut a = app(Page::Main);
+    assert_eq!(a.more_items().len(), 5, "not offered without a PC over SSH");
+    let to = crate::config::SshPc { host: "attic".into(), mac: None };
+    a.pcs.as_mut().unwrap()[3].way = crate::pcs::Way::Ssh(to);
+    a.key(KeyCode::Char('?'));
+    assert_eq!(a.key(KeyCode::Char('5')), Some(Do::Remember));
+    assert_eq!(a.last().keep_minutes, Some(15));
+    check("more-ssh", &a);
+    let presses = [KeyCode::Enter; 4];
+    press(&mut a, &presses);
+    assert_eq!(a.keep_minutes, 0);
+}
+
+#[test]
+fn servers_and_computers() {
+    use KeyCode::Char;
+    let mut a = app(Page::Main);
+    press(&mut a, &[Char('?'), Char('1')]);
+    a.servers.push(login("friend"));
+    check("servers", &a);
+    assert_eq!(press(&mut a, &[KeyCode::Down, Char('a')]), Some(Do::AddComputer(1)));
+    press(&mut a, &[Char('x')]);
+    assert!(text(&a, 80, 24).contains("Leave friend?"));
+    assert_eq!(a.key(KeyCode::Enter), None, "staying is proposed");
+    a.page = Page::Servers { at: 0 };
+    press(&mut a, &[Char('x')]);
+    assert_eq!(a.key(Char('1')), Some(Do::Leave(0)));
+
+    let ca = format!("sha256:{}", "ab".repeat(32));
+    let (server, code) = ("https://100.64.0.10:9443".into(), "c".repeat(24));
+    let invite = Invite { server, name: "home".into(), user: "alice".into(), ca, code };
+    a.page = Page::Code { invite: invite.clone(), until: a.clock + Duration::from_secs(572), copied: false };
+    check("add-computer", &a);
+    // What is on the screen, in two lines, can be copied and pasted as it is.
+    let shown = text(&a, 80, 24);
+    let start = shown.find("spr-").unwrap();
+    assert_eq!(shown[start..shown.find("Good for").unwrap() - 4].parse::<Invite>().unwrap(), invite);
+    assert_eq!(a.key(Char('c')), Some(Do::Copy(invite.to_string())));
+}
+
+#[test]
+fn an_invite_can_be_used_later() {
+    let mut a = app(Page::Main);
+    press(&mut a, &[KeyCode::Char('?'), KeyCode::Enter, KeyCode::Char('i')]);
+    a.paste("spr-x");
+    assert_eq!(a.key(KeyCode::Enter), Some(Do::UseInvite("spr-x".into())));
+    assert_eq!(a.key(KeyCode::Esc), None);
+    assert!(matches!(a.page, Page::Main));
+    assert!(!text(&a, 80, 24).contains("to use an invite"));
+    // Until then the main page says so.
+    a.servers.clear();
+    a.pcs.as_mut().unwrap().truncate(1);
+    check("main-not-joined", &a);
+    a.key(KeyCode::Char('i'));
+    assert!(matches!(a.page, Page::Invite { later: true, .. }));
+}
+
+#[test]
+fn walking_through_folders() {
+    use KeyCode::*;
+    let top = fleet_common::files::temp_dir(&std::env::temp_dir().canonicalize().unwrap(), "spr-test-").unwrap();
+    for d in ["a", "b/inner", "c"] {
+        std::fs::create_dir_all(top.join(d)).unwrap();
+    }
+    let sep = std::path::MAIN_SEPARATOR;
+    let mut a = app(Page::Main);
+    a.folder = top.join("b");
+    press(&mut a, &[Char('f')]);
+    let typed = |a: &App| match &a.page {
+        Page::Folder { typed, found, at } => {
+            assert!(typed.0.ends_with(sep), "ready to go on typing: {}", typed.0);
+            let selected = found.get(*at).cloned().unwrap_or_default();
+            (expand(&typed.0).components().collect::<PathBuf>(), PathBuf::from(selected))
+        }
+        _ => panic!("another page"),
+    };
+    press(&mut a, &[Left]);
+    let b = top.join("b");
+    assert_eq!(typed(&a), (top.clone(), b.clone()), "up, and where it came from is selected");
+    press(&mut a, &[Right, Left, Char('c')]);
+    press(&mut a, &[Char('x'), Left]);
+    assert_eq!(typed(&a).0, top, "a half typed name goes away first");
+    press(&mut a, &[Down, Right, Enter]);
+    assert_eq!(a.folder.components().collect::<PathBuf>(), b);
+
+    // Above the home folder, and at the very top.
+    let home = crate::config::home();
+    a.folder = home.clone();
+    press(&mut a, &[Char('f')]);
+    assert_eq!(typed(&a).0, home);
+    press(&mut a, &[Left]);
+    assert_eq!(typed(&a).0, home.parent().unwrap());
+    (0..20).for_each(|_| drop(a.key(Left)));
+    let at_the_top = typed(&a).0;
+    assert!(at_the_top.parent().is_none(), "{}", at_the_top.display());
+    std::fs::remove_dir_all(top).unwrap();
+}
+
+#[test]
+fn mistyped_passwords() {
+    let mut a = app(choose_page(Why::Starting));
+    a.paste("MY LONG PASSWORD");
+    assert!(text(&a, 80, 24).contains("Is Caps Lock on?") && !text(&a, 80, 24).contains("LONG"));
+    a.toggle_reveal();
+    check("choose-capitals", &a);
+    a.key(KeyCode::Char('x'));
+    assert!(!text(&a, 80, 24).contains("Caps Lock"));
+    a.key(KeyCode::Enter);
+    assert!(!text(&a, 80, 24).contains("LONG"), "hidden again");
+    a.page = Page::Invite { typed: Field("secret".into()), wrong: None, later: true };
+    a.toggle_reveal();
+    assert!(!a.reveal, "only for passwords");
+}
+
+#[test]
+fn a_new_password_must_be_long_and_typed_twice() {
+    use KeyCode::*;
+    let mut a = app(choose_page(Why::Joining));
+    a.paste("short");
+    assert_eq!(press(&mut a, &[Enter, Enter]), None);
+    a.paste(" but now long");
+    press(&mut a, &[Enter]);
+    a.paste("something else");
+    assert_eq!(press(&mut a, &[Enter]), None);
+    (0..20).for_each(|_| drop(a.key(Backspace)));
+    a.paste("short but now long");
+    assert_eq!(press(&mut a, &[Enter]), Some(Do::Open("short but now long".into())));
+    assert_eq!(strength("aaaaaaaaaaaaaaaa").1, "easy to guess");
+    assert!(strength("correct horse battery staple").0);
+}

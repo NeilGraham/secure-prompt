@@ -1,0 +1,21 @@
+
+  Secure Prompt 1.0.0  ·  alice
+
+  What else?
+
+  ❯ 1. Servers and computers
+       Use an invite, or add another computer of yours
+
+    2. Check the sandbox
+       Try the known ways out of it, and repair what is missing
+
+    3. Update the tools
+       Look for newer versions of Claude Code and opencode
+
+    4. Change your password
+       It opens your encrypted history on this computer
+
+    5. All keys
+       And the same things as plain commands
+
+  Enter to choose · ↑↓ to move · Esc to go back

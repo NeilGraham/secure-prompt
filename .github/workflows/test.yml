@@ -1,0 +1,55 @@
+name: Test
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1" # new advisories about what we depend on
+permissions:
+  contents: read
+env:
+  RUST: 1.100.1 # as in scripts/toolchain.sh
+jobs:
+  # Everything a release needs, on the system that builds it.
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Allow bubblewrap to build sandboxes, with the same command spr offers to users
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap apparmor-profiles zip
+          sudo install -m 644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+      - run: sh scripts/release.sh
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sh scripts/toolchain.sh target/toolchain
+          . target/toolchain/env
+          cargo test --locked --workspace
+  windows:
+    runs-on: windows-latest
+    env:
+      AWS_LC_SYS_PREBUILT_NASM: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install ${{ env.RUST }} --profile minimal
+      - run: cargo +${{ env.RUST }} test --locked -p fleet-common -p fleet-node -p spr
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install ${{ env.RUST }} --profile minimal
+      - run: cargo +${{ env.RUST }} install --locked cargo-audit@0.23.0
+      - run: cargo +${{ env.RUST }} audit --deny warnings

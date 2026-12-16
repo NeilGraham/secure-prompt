@@ -1,0 +1,295 @@
+//! The HTTPS side: who may use the engine, and passing calls on to it.
+
+use crate::{
+    Config,
+    engine::Engine,
+    isolate::{isolate, scrub, session},
+    log::log,
+};
+use fleet_common::{
+    api::{Bundle, Claims, PASSED_ON, PROOF, SESSION, allowed},
+    http::{
+        self, Bytes, Client, Peer, Relay, Request, Response,
+        header::{CONTENT_TYPE, HeaderValue, RETRY_AFTER},
+        hyper::{self, http::request::Parts},
+    },
+    sign::proven_device,
+    unix_now,
+};
+use serde_json::json;
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::{Arc, Mutex, MutexGuard},
+    time::{Duration, Instant},
+};
+use tokio::{
+    sync::{OwnedSemaphorePermit, Semaphore},
+    time::timeout,
+};
+
+/// Several times the longest context as text. Parsed, a body takes many times its size.
+const MAX_REQUEST: usize = 16 << 20;
+const MAX_REPLY: usize = 64 << 20;
+
+pub struct Gateway {
+    pub config: Config,
+    pub bundle: Bundle,
+    pub engine: Engine,
+    api_key: String,
+    live: Mutex<Live>,
+}
+
+/// What changes while the gateway runs. Nothing of it is stored.
+pub struct Live {
+    /// Tokens issued to a user before this time are refused.
+    pub revoked: BTreeMap<String, i64>,
+    /// The control server's time minus this PC's clock, in seconds.
+    skew: i64,
+    /// Why the owner needs the PC now, if they do.
+    pub busy: Option<&'static str>,
+    pub active: usize,
+    pub last_request: Instant,
+    turns: HashMap<String, Arc<Semaphore>>,
+}
+
+/// A refusal, in the form the agents show to the user.
+struct Refusal(u16, String);
+
+fn refuse<T>(status: u16, message: impl Into<String>) -> Result<T, Refusal> {
+    Err(Refusal(status, message.into()))
+}
+
+impl Refusal {
+    fn reply(self) -> Response {
+        let mut r = http::json(self.0, &json!({"error": {"type": "fleet_error", "message": self.1}}));
+        if self.0 == 503 {
+            r.headers_mut().insert(RETRY_AFTER, HeaderValue::from_static("30"));
+        }
+        r
+    }
+}
+
+impl Gateway {
+    pub fn new(config: Config, bundle: Bundle, api_key: String) -> Self {
+        let live = Live {
+            revoked: BTreeMap::new(),
+            skew: 0,
+            busy: None,
+            active: 0,
+            last_request: Instant::now(),
+            turns: HashMap::new(),
+        };
+        Self { engine: Engine::new(config.engine.clone()), config, bundle, api_key, live: Mutex::new(live) }
+    }
+
+    pub fn live(&self) -> MutexGuard<'_, Live> {
+        self.live.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The control server's time. A dual-boot PC's clock can be hours off until
+    /// Windows corrects it, which would make every token look expired.
+    fn now(&self) -> i64 {
+        unix_now() + self.live().skew
+    }
+
+    pub fn set_server_time(&self, server: i64) {
+        let skew = match server - unix_now() {
+            -4..=4 => 0,
+            s => s,
+        };
+        let before = std::mem::replace(&mut self.live().skew, skew);
+        if before != skew {
+            log(&format!("clock correction: {skew} s"));
+        }
+    }
+
+    pub async fn answer(self: Arc<Self>, req: Request, from: Peer) -> Response {
+        self.handle(req, from).await.unwrap_or_else(Refusal::reply)
+    }
+
+    /// The claims of a request that may go on. It needs a token from the control
+    /// server and, for this very connection, a proof of the device key the token
+    /// belongs to: a token alone is worth nothing.
+    fn check(&self, head: &Parts, from: Peer) -> Result<Claims, Refusal> {
+        let proof = head.headers.get(PROOF).and_then(|v| v.to_str().ok()).unwrap_or("");
+        let claims = self
+            .bundle
+            .token_key
+            .open_token::<Claims>(http::bearer(&head.headers))
+            .filter(|c| proven_device(proof, &from.binding).as_ref() == Some(&c.device));
+        let Some(claims) = claims else { return refuse(401, "not accepted") };
+        if claims.expires + 30 < self.now() {
+            return refuse(401, "your access has expired");
+        }
+        if !claims.nodes.contains(&self.bundle.node) {
+            return refuse(401, "you may not use this PC");
+        }
+        let live = self.live();
+        if live.revoked.get(&claims.user).is_some_and(|&t| claims.issued <= t) {
+            return refuse(401, "your access was withdrawn");
+        }
+        free(&live)?;
+        drop(live);
+        if !allowed(head.method.as_str(), head.uri.path()) {
+            return refuse(404, "not available through the gateway");
+        }
+        Ok(claims)
+    }
+
+    async fn handle(self: Arc<Self>, req: Request, from: Peer) -> Result<Response, Refusal> {
+        let (head, body) = req.into_parts();
+        let claims = match self.check(&head, from) {
+            Ok(claims) => claims,
+            Err(refusal) => {
+                http::discard(body).await;
+                return Err(refusal);
+            }
+        };
+        // Only as many at a time as the user has places, so nobody can fill the memory.
+        let turn = Turn::take(&self, &claims.user).await?;
+        let Ok(Ok(body)) = timeout(Duration::from_secs(120), http::read(body, MAX_REQUEST)).await else {
+            return refuse(413, "the request is too large or too slow");
+        };
+        let body = match head.method {
+            http::Method::GET => Bytes::new(),
+            _ => match isolate(head.uri.path(), &body, &claims.user) {
+                Ok(body) => body.into(),
+                Err(why) => return refuse(400, why),
+            },
+        };
+        if let Err(why) = self.engine.ready().await {
+            return refuse(503, format!("model is not ready: {why}"));
+        }
+        self.forward(&head, &claims.user, body, turn).await
+    }
+
+    async fn forward(&self, head: &Parts, user: &str, body: Bytes, turn: Turn) -> Result<Response, Refusal> {
+        let path = head.uri.path_and_query().map_or("/", |p| p.as_str());
+        let mut req = hyper::Request::new(http::full(body));
+        *req.method_mut() = head.method.clone();
+        *req.uri_mut() =
+            format!("{}{path}", self.config.engine.url).parse().or_else(|_| refuse(500, "bad engine address"))?;
+        for name in PASSED_ON {
+            if let Some(v) = head.headers.get(name) {
+                req.headers_mut().insert(name, v.clone());
+            }
+        }
+        let client_session = SESSION.iter().find_map(|h| head.headers.get(*h)?.to_str().ok()).unwrap_or("");
+        for (name, value) in
+            [("authorization", format!("Bearer {}", self.api_key)), ("x-session-id", session(user, client_session))]
+        {
+            req.headers_mut().insert(name, value.parse().or_else(|_| refuse(500, "bad engine key"))?);
+        }
+        let reply = match timeout(Duration::from_secs(30 * 60), Client::plain().send(req)).await {
+            Ok(Ok(reply)) => reply,
+            _ => return refuse(502, "engine unreachable"),
+        };
+
+        let (reply_head, reply_body) = reply.into_parts();
+        let content_type = reply_head.headers.get(CONTENT_TYPE).cloned();
+        let streams = content_type.as_ref().is_some_and(|t| t.as_bytes().starts_with(b"text/event-stream"));
+        let mut out = http::reply(reply_head.status.as_u16(), "application/json", "");
+        *out.body_mut() = if streams {
+            let mut lines = Lines::default();
+            Relay::body(reply_body, move |piece| {
+                let _turn = &turn; // the user's turn ends with the reply
+                lines.scrub(piece)
+            })
+        } else {
+            match http::read(reply_body, MAX_REPLY).await {
+                Ok(body) => http::full(scrub(&body)),
+                Err(_) => return refuse(502, "engine stopped while answering"),
+            }
+        };
+        for (name, value) in [(CONTENT_TYPE, content_type), (RETRY_AFTER, reply_head.headers.get(RETRY_AFTER).cloned())]
+        {
+            if let Some(v) = value {
+                out.headers_mut().insert(name, v);
+            }
+        }
+        Ok(out)
+    }
+}
+
+fn free(live: &Live) -> Result<(), Refusal> {
+    match live.busy {
+        Some(_) => refuse(503, "the owner of this PC is using it right now; try another node or later"),
+        None => Ok(()),
+    }
+}
+
+/// Cuts a stream of events into whole lines, because a figure to remove can be
+/// split over two pieces.
+#[derive(Default)]
+struct Lines(Vec<u8>);
+
+impl Lines {
+    /// The finished lines up to now; without a piece, also the rest.
+    fn scrub(&mut self, piece: Option<Bytes>) -> Bytes {
+        let end = match &piece {
+            Some(p) => match p.iter().rposition(|&b| b == b'\n') {
+                Some(at) => self.0.len() + at + 1,
+                None => 0,
+            },
+            None => self.0.len(),
+        };
+        self.0.extend_from_slice(&piece.unwrap_or_default());
+        let rest = self.0.split_off(end);
+        let lines = std::mem::replace(&mut self.0, rest);
+        lines.split_inclusive(|&b| b == b'\n').flat_map(scrub).collect()
+    }
+}
+
+/// One of a user's few places. Keeps the engine from being stopped until dropped.
+struct Turn {
+    gateway: Arc<Gateway>,
+    _place: OwnedSemaphorePermit,
+}
+
+impl Turn {
+    async fn take(gateway: &Arc<Gateway>, user: &str) -> Result<Self, Refusal> {
+        let places = gateway
+            .live()
+            .turns
+            .entry(user.into())
+            .or_insert_with(|| Arc::new(Semaphore::new(gateway.config.max_concurrent_per_user.max(1))))
+            .clone();
+        let Ok(Ok(place)) = timeout(Duration::from_secs(5 * 60), places.acquire_owned()).await else {
+            return refuse(429, "too many concurrent requests for this user");
+        };
+        let mut live = gateway.live();
+        free(&live)?; // the owner may have come back during the wait
+        live.active += 1;
+        live.last_request = Instant::now();
+        Ok(Self { gateway: gateway.clone(), _place: place })
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        let mut live = self.gateway.live();
+        live.active -= 1;
+        live.last_request = Instant::now();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn figures_split_over_pieces_are_removed() {
+        let stream =
+            b"event: a\r\ndata: {\"cached_tokens\": 1234}\r\n\r\ndata: {\"cache_n\":7}\n\ndata: {\"prompt_ms\":1.5}";
+        let want = "event: a\r\ndata: {\"cached_tokens\": 0}\r\n\r\ndata: {\"cache_n\":0}\n\ndata: {\"prompt_ms\":0}";
+        for size in 1..stream.len() {
+            let mut lines = Lines::default();
+            let mut out = Vec::new();
+            for piece in stream.chunks(size) {
+                out.extend(lines.scrub(Some(Bytes::copy_from_slice(piece))));
+            }
+            out.extend(lines.scrub(None));
+            assert_eq!(String::from_utf8(out).unwrap(), want, "pieces of {size}");
+        }
+    }
+}

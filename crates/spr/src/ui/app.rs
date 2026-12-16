@@ -1,0 +1,727 @@
+//! What the menu knows and how it reacts to keys. Nothing here touches the terminal
+//! or the network: `key` and `happened` return what should be done.
+
+use super::paint::Look;
+use crate::{
+    agent::Approval,
+    config::{self, Last, Login},
+    pcs::{Pc, State, Way},
+    run::{Mode, Options},
+    term::MIN_PASSWORD,
+    tools::{self, Tool},
+};
+use crossterm::event::KeyCode;
+use fleet_common::api::{Invite, Model};
+use std::{path::PathBuf, time::Duration};
+
+/// A line the user types.
+#[derive(Clone, Default)]
+pub struct Field(pub String);
+
+impl Field {
+    fn key(&mut self, key: KeyCode) {
+        match key {
+            KeyCode::Char(c) => self.0.push(c),
+            KeyCode::Backspace => drop(self.0.pop()),
+            _ => {}
+        }
+    }
+}
+
+pub enum Page {
+    /// First-time setup: the invite.
+    Invite {
+        typed: Field,
+        wrong: Option<String>,
+        /// Opened from the menu, by someone who has used only PCs over SSH so far.
+        later: bool,
+    },
+    /// Choosing a password, or a new one.
+    Choose {
+        first: Field,
+        second: Field,
+        repeat: bool,
+        wrong: Option<String>,
+        why: Why,
+    },
+    Password {
+        typed: Field,
+        wrong: Option<String>,
+        /// Asked for in the middle of something, so there is a way back.
+        later: bool,
+    },
+    /// The servers this computer has joined.
+    Servers {
+        at: usize,
+    },
+    /// An invite for another computer of the same user.
+    Code {
+        invite: Invite,
+        until: Duration,
+        copied: bool,
+    },
+    Main,
+    /// Choosing among the models of the PC.
+    Models {
+        at: usize,
+    },
+    Folder {
+        typed: Field,
+        found: Vec<String>,
+        at: usize,
+    },
+    More {
+        at: usize,
+    },
+    Keys,
+    /// Something is going on.
+    Busy(Busy),
+    /// A question with "yes" first or last.
+    Ask(Ask),
+    /// Something to read, then back.
+    Tell {
+        good: bool,
+        title: String,
+        text: Vec<String>,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Why {
+    Joining,
+    /// To keep the first chat in the sandbox.
+    Starting,
+    Changing,
+}
+
+#[derive(Clone)]
+pub struct Busy {
+    pub doing: String,
+    pub hint: String,
+    pub since: Duration,
+    /// Megabytes so far, and all of them.
+    pub progress: Option<(u64, u64)>,
+    pub can_stop: bool,
+}
+
+#[derive(Clone)]
+pub struct Ask {
+    pub title: String,
+    pub text: Vec<String>,
+    /// A command that will run, shown as it is.
+    pub command: Option<String>,
+    pub yes: String,
+    pub no: String,
+    pub at_yes: bool,
+    pub then: Do,
+}
+
+/// What the program should do now.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Do {
+    UseInvite(String),
+    /// Open what is encrypted with this password, or make it the first time.
+    Open(String),
+    /// Make an invite for another computer on this server, by its place in the list.
+    AddComputer(usize),
+    Leave(usize),
+    Copy(String),
+    ChangePassword(String),
+    /// Start the chosen tool, after whatever is needed for that.
+    Start,
+    Install,
+    /// Run the command that repairs the sandbox.
+    Fix,
+    CheckSandbox,
+    Update,
+    /// Keep the settings for next time.
+    Remember,
+    Stop,
+    Quit,
+}
+
+/// The rows of the main page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Row {
+    Pc,
+    Model,
+    Tool,
+    Sandbox,
+    /// What the sandbox lets through; only with one.
+    Edits,
+    Internet,
+    /// Only without one.
+    Settings,
+    Approval,
+    Folder,
+    Chat,
+}
+
+pub struct App {
+    pub look: Look,
+    pub page: Page,
+    /// The servers this computer has joined.
+    pub servers: Vec<Login>,
+    /// The password was entered.
+    pub unlocked: bool,
+    /// Show what is typed as a password.
+    pub reveal: bool,
+    /// None until the first look.
+    pub pcs: Option<Vec<Pc>>,
+    pub trouble: Option<String>,
+    /// The chosen PC's name.
+    pub pc: String,
+    /// The model wanted, where the PC has it.
+    pub model: String,
+    pub tool: Tool,
+    /// No sandbox. Each start of spr proposes one, without internet.
+    pub open: bool,
+    pub read_only: bool,
+    pub internet: bool,
+    pub my_settings: bool,
+    /// Chosen with a sandbox, which is remembered, and without one, which is not.
+    pub approvals: [Option<Approval>; 2],
+    pub keep_minutes: u32,
+    pub folder: PathBuf,
+    pub resume: bool,
+    pub row: Row,
+    /// "You are alice on home. ", while joining.
+    pub welcome: String,
+    /// What first-time setup has done so far.
+    pub steps: Vec<String>,
+    /// One line about what just happened.
+    pub note: Option<(bool, String)>,
+    /// Since the menu opened.
+    pub clock: Duration,
+}
+
+impl App {
+    pub fn new(look: Look, page: Page, last: Last, folder: PathBuf) -> Self {
+        Self {
+            look,
+            page,
+            servers: vec![],
+            unlocked: false,
+            reveal: false,
+            pcs: None,
+            trouble: None,
+            pc: last.pc,
+            model: last.model,
+            tool: last.tool.parse().unwrap_or(Tool::Claude),
+            open: false,
+            read_only: false,
+            internet: false,
+            my_settings: false,
+            approvals: [last.approval.parse().ok(), None],
+            keep_minutes: last.keep_minutes.unwrap_or(config::KEEP_MINUTES),
+            folder,
+            resume: false,
+            row: Row::Pc,
+            welcome: String::new(),
+            steps: vec![],
+            note: None,
+            clock: Duration::ZERO,
+        }
+    }
+
+    pub fn last(&self) -> Last {
+        Last {
+            pc: self.pc.clone(),
+            model: self.model.clone(),
+            tool: self.tool.name().into(),
+            approval: self.approvals[0].map_or("", Approval::name).into(),
+            keep_minutes: Some(self.keep_minutes),
+        }
+    }
+
+    pub fn options(&self) -> Options {
+        Options {
+            tool: self.tool,
+            mode: self.mode(),
+            approval: Some(self.approval()),
+            pc: Some(self.pc.clone()),
+            ssh: None,
+            model: self.models().get(self.model_at()).map(|m| m.name.clone()),
+            dir: self.folder.clone(),
+            extra: if self.resume { vec!["--continue".into()] } else { vec![] },
+        }
+    }
+
+    /// Who one is, if that is the same everywhere.
+    pub fn user(&self) -> &str {
+        match &self.servers[..] {
+            [only] => &only.user,
+            _ => "",
+        }
+    }
+
+    /// Shows or hides the password being typed.
+    pub fn toggle_reveal(&mut self) {
+        self.reveal = !self.reveal && matches!(self.page, Page::Password { .. } | Page::Choose { .. });
+    }
+
+    pub fn busy(&mut self, doing: impl Into<String>, hint: impl Into<String>, can_stop: bool) {
+        let (doing, hint) = (doing.into(), hint.into());
+        self.page = Page::Busy(Busy { doing, hint, since: self.clock, progress: None, can_stop });
+    }
+
+    pub fn chosen(&self) -> Option<&Pc> {
+        self.pcs.iter().flatten().find(|p| p.name == self.pc)
+    }
+
+    fn mode(&self) -> Mode {
+        match self.open {
+            true => Mode::Open { my_settings: self.my_settings },
+            false => Mode::Sandbox { read_only: self.read_only, internet: self.internet },
+        }
+    }
+
+    pub fn approval_choices(&self) -> &'static [Approval] {
+        Approval::choices(self.tool, self.mode())
+    }
+
+    /// The one chosen, if the tool has it; else the usual one.
+    pub fn approval(&self) -> Approval {
+        let chosen = self.approvals[self.open as usize].filter(|a| self.approval_choices().contains(a));
+        chosen.unwrap_or(Approval::usual(self.tool, self.mode()))
+    }
+
+    /// Takes the next choice, or the one before.
+    fn turn_approval(&mut self, back: bool) {
+        let all = self.approval_choices();
+        let at = all.iter().position(|a| *a == self.approval()).unwrap_or(0);
+        let step = if back { all.len() - 1 } else { 1 };
+        self.approvals[self.open as usize] = Some(all[(at + step) % all.len()]);
+    }
+
+    /// What the chosen PC offers.
+    pub fn models(&self) -> &[Model] {
+        self.chosen().map_or(&[], |p| &p.models)
+    }
+
+    /// Which of them is chosen: the one wanted, else the usual one.
+    pub fn model_at(&self) -> usize {
+        self.models().iter().position(|m| m.name == self.model).unwrap_or(0)
+    }
+
+    /// New states of the PCs. A choice is made only if there is none yet.
+    pub fn set_pcs(&mut self, pcs: Vec<Pc>, trouble: Option<String>) {
+        if !pcs.iter().any(|p| p.name == self.pc) {
+            let best = pcs.iter().find(|p| p.state == State::Ready).or(pcs.iter().find(|p| p.state.usable()));
+            self.pc = best.or(pcs.first()).map_or(String::new(), |p| p.name.clone());
+        }
+        self.pcs = Some(pcs);
+        self.trouble = trouble;
+    }
+
+    pub fn rows(&self) -> Vec<Row> {
+        let model = (!self.models().is_empty()).then_some(Row::Model);
+        let rows = [Row::Pc].into_iter().chain(model).chain([Row::Tool, Row::Sandbox]);
+        let more = if self.open { vec![Row::Settings] } else { vec![Row::Edits, Row::Internet] };
+        rows.chain(more).chain([Row::Approval, Row::Folder, Row::Chat]).collect()
+    }
+
+    pub fn paste(&mut self, text: &str) {
+        // An invite can be broken into lines by a messenger; nothing else has any.
+        let text: String = text.chars().filter(|c| !c.is_control()).collect();
+        match &mut self.page {
+            Page::Invite { typed, .. } => typed.0 += text.trim(),
+            Page::Password { typed, .. } | Page::Folder { typed, .. } => typed.0 += &text,
+            Page::Choose { first, second, repeat, .. } => if *repeat { second } else { first }.0 += &text,
+            _ => {}
+        }
+    }
+
+    pub fn key(&mut self, key: KeyCode) -> Option<Do> {
+        if key == KeyCode::Enter || key == KeyCode::Esc {
+            self.reveal = false;
+        }
+        match &mut self.page {
+            Page::Invite { typed, wrong, later } => match key {
+                KeyCode::Enter if !typed.0.trim().is_empty() => return Some(Do::UseInvite(typed.0.clone())),
+                KeyCode::Esc if *later => self.page = Page::Main,
+                KeyCode::Esc => return Some(Do::Quit),
+                _ => {
+                    *wrong = None;
+                    typed.key(key);
+                }
+            },
+            Page::Password { typed, wrong, later } => match key {
+                KeyCode::Enter if !typed.0.is_empty() => return Some(Do::Open(std::mem::take(&mut typed.0))),
+                KeyCode::Esc if *later => {
+                    self.page = Page::Main;
+                    return Some(Do::Stop);
+                }
+                KeyCode::Esc => return Some(Do::Quit),
+                _ => {
+                    *wrong = None;
+                    typed.key(key);
+                }
+            },
+            Page::Servers { at } => {
+                let (here, count) = (*at, self.servers.len());
+                match key {
+                    KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab if count > 0 => *at = (here + 1) % count,
+                    KeyCode::Up | KeyCode::Char('k') | KeyCode::BackTab if count > 0 => {
+                        *at = (here + count - 1) % count
+                    }
+                    KeyCode::Char('i') => self.page = self.invite_page(),
+                    KeyCode::Char('a') if count > 0 => return Some(Do::AddComputer(here)),
+                    KeyCode::Char('x') if count > 0 => self.page = leave_page(&self.servers[here].name, here),
+                    KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => self.page = Page::Main,
+                    _ => {}
+                }
+            }
+            Page::Code { invite, copied, .. } => match key {
+                KeyCode::Char('c') => {
+                    *copied = true;
+                    return Some(Do::Copy(invite.to_string()));
+                }
+                KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => self.page = Page::Servers { at: 0 },
+                _ => {}
+            },
+            Page::Choose { first, second, repeat, wrong, why } => match key {
+                KeyCode::Enter if !*repeat => *repeat = first.0.chars().count() >= MIN_PASSWORD,
+                KeyCode::Enter if *first.0 == second.0 => {
+                    let password = first.0.clone();
+                    return Some(if *why == Why::Changing { Do::ChangePassword(password) } else { Do::Open(password) });
+                }
+                KeyCode::Enter => {}
+                KeyCode::Tab | KeyCode::Up | KeyCode::Down => *repeat = !*repeat,
+                KeyCode::Esc => {
+                    self.page = Page::Main;
+                    return Some(Do::Stop);
+                }
+                _ => {
+                    *wrong = None;
+                    if *repeat { second } else { first }.key(key);
+                }
+            },
+            Page::Main => return self.main_key(key),
+            Page::Models { at } => {
+                let (at, count) = (*at, self.models().len().max(1));
+                self.page = match key {
+                    KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => Page::Models { at: (at + 1) % count },
+                    KeyCode::Up | KeyCode::Char('k') | KeyCode::BackTab => {
+                        Page::Models { at: (at + count - 1) % count }
+                    }
+                    KeyCode::Enter => {
+                        self.take_model(at);
+                        Page::Main
+                    }
+                    KeyCode::Esc | KeyCode::Char('q') => Page::Main,
+                    _ => return None,
+                };
+            }
+            Page::Folder { typed, found, at } => {
+                match key {
+                    KeyCode::Esc => {
+                        self.page = Page::Main;
+                        return None;
+                    }
+                    KeyCode::Enter => {
+                        let dir = expand(&typed.0);
+                        if dir.is_dir() {
+                            self.folder = dir;
+                            self.page = Page::Main;
+                        }
+                        return None;
+                    }
+                    KeyCode::Down => *at = (*at + 1).min(found.len().saturating_sub(1)),
+                    KeyCode::Up => *at = at.saturating_sub(1),
+                    KeyCode::Left => {
+                        // Up, with the folder we come from selected, so that right goes back.
+                        let (above, from) = up(&typed.0);
+                        typed.0 = above;
+                        *found = folders(&typed.0);
+                        *at = found.iter().position(|f| Some(std::path::Path::new(f)) == from.as_deref()).unwrap_or(0);
+                        return None;
+                    }
+                    KeyCode::Tab | KeyCode::Right => {
+                        if let Some(dir) = found.get(*at) {
+                            typed.0 = with_end(dir.as_ref());
+                        }
+                        *at = 0;
+                    }
+                    _ => {
+                        typed.key(key);
+                        *at = 0;
+                    }
+                }
+                *found = folders(&typed.0);
+            }
+            Page::More { .. } => {
+                let count = self.more_items().len();
+                let Page::More { at } = &mut self.page else { return None };
+                match key {
+                    KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => *at = (*at + 1) % count,
+                    KeyCode::Up | KeyCode::Char('k') | KeyCode::BackTab => *at = (*at + count - 1) % count,
+                    KeyCode::Char(c @ '1'..='9') if (c as usize - '1' as usize) < count => {
+                        *at = c as usize - '1' as usize;
+                        return self.more();
+                    }
+                    KeyCode::Enter => return self.more(),
+                    KeyCode::Esc | KeyCode::Char('q' | '?') => self.page = Page::Main,
+                    _ => {}
+                }
+            }
+            Page::Ask(ask) => match key {
+                KeyCode::Up | KeyCode::Down | KeyCode::Char('j' | 'k') | KeyCode::Tab => ask.at_yes = !ask.at_yes,
+                KeyCode::Char('1') => return Some(ask.then.clone()),
+                KeyCode::Enter if ask.at_yes => return Some(ask.then.clone()),
+                KeyCode::Enter | KeyCode::Char('2') | KeyCode::Esc => self.page = Page::Main,
+                _ => {}
+            },
+            Page::Busy(busy) => {
+                if busy.can_stop && key == KeyCode::Esc {
+                    self.page = Page::Main;
+                    return Some(Do::Stop);
+                }
+            }
+            Page::Tell { .. } | Page::Keys => {
+                if matches!(key, KeyCode::Enter | KeyCode::Esc | KeyCode::Char('q' | '?')) {
+                    self.page = Page::Main;
+                }
+            }
+        }
+        None
+    }
+
+    fn main_key(&mut self, key: KeyCode) -> Option<Do> {
+        self.note = None;
+        match key {
+            KeyCode::Char('q') | KeyCode::Esc => return Some(Do::Quit),
+            KeyCode::Char('?') => self.page = Page::More { at: 0 },
+            KeyCode::Char('i') if self.servers.is_empty() => self.page = self.invite_page(),
+            KeyCode::Char('p') => self.turn(Row::Pc),
+            KeyCode::Char('m') => self.turn(Row::Model),
+            KeyCode::Char('s') => self.turn(Row::Sandbox),
+            KeyCode::Char('t') => self.turn(Row::Tool),
+            KeyCode::Char('c') => self.turn(Row::Chat),
+            KeyCode::Char('f') => self.turn(Row::Folder),
+            KeyCode::Char('a') => self.turn(Row::Approval),
+            KeyCode::Enter if self.row == Row::Folder => self.turn(Row::Folder),
+            KeyCode::Enter if self.row == Row::Model => self.page = Page::Models { at: self.model_at() },
+            KeyCode::Enter => match self.chosen().map(|p| p.state) {
+                Some(State::InUse) => self.say(
+                    false,
+                    format!("{} is needed by its owner right now. Choose another PC, or try later.", self.pc),
+                ),
+                Some(State::Unreachable) => {
+                    self.say(false, format!("{} cannot be reached. Is it on, and is your network connected?", self.pc))
+                }
+                Some(_) => return Some(Do::Start),
+                None => {}
+            },
+            _ => {
+                let rows = self.rows();
+                let at = rows.iter().position(|r| *r == self.row).unwrap_or(0);
+                match key {
+                    KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => self.row = rows[(at + 1) % rows.len()],
+                    KeyCode::Up | KeyCode::Char('k') | KeyCode::BackTab => {
+                        self.row = rows[(at + rows.len() - 1) % rows.len()]
+                    }
+                    KeyCode::Right | KeyCode::Char('l' | ' ') => self.change(self.row, false),
+                    KeyCode::Left | KeyCode::Char('h') => self.change(self.row, true),
+                    _ => {}
+                }
+            }
+        }
+        None
+    }
+
+    fn take_model(&mut self, at: usize) {
+        if let Some(model) = self.models().get(at).map(|m| m.name.clone()) {
+            self.model = model;
+        }
+    }
+
+    fn turn(&mut self, row: Row) {
+        if self.rows().contains(&row) {
+            self.row = row;
+            self.change(row, false);
+        }
+    }
+
+    /// Takes a row's next value, or the one before.
+    fn change(&mut self, row: Row, back: bool) {
+        let step = |at: usize, count: usize| (at + if back { count - 1 } else { 1 }) % count;
+        match row {
+            Row::Pc => {
+                let names: Vec<&String> = self.pcs.iter().flatten().map(|p| &p.name).collect();
+                if let Some(at) = names.iter().position(|n| **n == self.pc) {
+                    self.pc = names[step(at, names.len())].clone();
+                }
+            }
+            Row::Model => self.take_model(step(self.model_at(), self.models().len().max(1))),
+            Row::Tool => self.tool = tools::ALL[(tools::ALL.iter().position(|t| *t == self.tool).unwrap_or(0) + 1) % 2],
+            Row::Sandbox => self.open = !self.open,
+            Row::Edits => self.read_only = !self.read_only,
+            Row::Internet => self.internet = !self.internet,
+            Row::Settings => self.my_settings = !self.my_settings,
+            Row::Approval => self.turn_approval(back),
+            Row::Chat => self.resume = !self.resume,
+            Row::Folder => {
+                let typed = Field(with_end(&self.folder));
+                self.page = Page::Folder { found: folders(&typed.0), typed, at: 0 };
+            }
+        }
+    }
+
+    fn invite_page(&self) -> Page {
+        Page::Invite { typed: Field::default(), wrong: None, later: true }
+    }
+
+    pub fn say(&mut self, good: bool, text: impl Into<String>) {
+        self.page = Page::Main;
+        self.note = Some((good, text.into()));
+    }
+
+    /// What "more" offers here.
+    pub fn more_items(&self) -> Vec<More> {
+        let over_ssh = self.pcs.iter().flatten().any(|p| matches!(p.way, Way::Ssh(_)));
+        let keep = over_ssh.then_some(More::Keep);
+        let password = self.unlocked.then_some(More::Password);
+        let first = [More::Servers, More::Sandbox, More::Update];
+        first.into_iter().chain(password).chain(keep).chain([More::Keys]).collect()
+    }
+
+    fn more(&mut self) -> Option<Do> {
+        let Page::More { at } = self.page else { return None };
+        match self.more_items().get(at)? {
+            More::Sandbox => return Some(Do::CheckSandbox),
+            More::Update => return Some(Do::Update),
+            More::Password => self.page = choose(Why::Changing),
+            More::Servers => self.page = Page::Servers { at: 0 },
+            More::Keep => {
+                const STEPS: [u32; 6] = [0, 5, 15, 30, 60, 120];
+                self.keep_minutes = STEPS.into_iter().find(|s| *s > self.keep_minutes).unwrap_or(0);
+                return Some(Do::Remember);
+            }
+            More::Keys => self.page = Page::Keys,
+        }
+        None
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum More {
+    Sandbox,
+    Update,
+    Password,
+    Servers,
+    Keep,
+    Keys,
+}
+
+impl More {
+    pub fn words(self, app: &App) -> (String, &'static str) {
+        let (title, explanation) = match self {
+            More::Sandbox => ("Check the sandbox", "Try the known ways out of it, and repair what is missing"),
+            More::Update => ("Update the tools", "Look for newer versions of Claude Code and opencode"),
+            More::Password => ("Change your password", "It opens your encrypted history on this computer"),
+            More::Servers => ("Servers and computers", "Use an invite, or add another computer of yours"),
+            More::Keep => {
+                let time = match app.keep_minutes {
+                    0 => "not at all".into(),
+                    minutes => format!("{minutes} minutes"),
+                };
+                let explanation = "After you stop, on PCs over SSH. Enter changes it";
+                return (format!("Keep the model loaded: {time}"), explanation);
+            }
+            More::Keys => ("All keys", "And the same things as plain commands"),
+        };
+        (title.into(), explanation)
+    }
+}
+
+fn leave_page(name: &str, at: usize) -> Page {
+    Page::Ask(Ask {
+        title: format!("Leave {name}?"),
+        text: vec!["Its PCs disappear from here, and you need a new invite to come back. Your chats stay.".into()],
+        command: None,
+        yes: "Leave it".into(),
+        no: "Stay".into(),
+        at_yes: false,
+        then: Do::Leave(at),
+    })
+}
+
+pub fn choose(why: Why) -> Page {
+    Page::Choose { first: Field::default(), second: Field::default(), repeat: false, wrong: None, why }
+}
+
+/// How hard a password is to guess, in words: its length and its variety.
+pub fn strength(p: &str) -> (bool, &'static str) {
+    let has = |f: fn(&char) -> bool| p.chars().any(|c| f(&c)) as usize;
+    let kinds = has(char::is_ascii_lowercase)
+        + has(char::is_ascii_uppercase)
+        + has(char::is_ascii_digit)
+        + has(|c| !c.is_ascii_alphanumeric());
+    let distinct = p.chars().collect::<std::collections::BTreeSet<_>>().len();
+    match p.chars().count() {
+        n if n < MIN_PASSWORD => (false, "too short"),
+        _ if distinct < 6 => (false, "easy to guess"),
+        n if n >= 20 || (n >= 16 && kinds >= 3) => (true, "very strong"),
+        n if n >= 16 || kinds >= 3 => (true, "strong"),
+        _ => (true, "fair; a few more words make it strong"),
+    }
+}
+
+/// "~" for the home folder.
+pub fn shorten(p: &std::path::Path) -> String {
+    match p.strip_prefix(config::home()) {
+        Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Ok(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
+        Err(_) => p.display().to_string(),
+    }
+}
+
+/// The same with a separator at the end, to go on typing.
+fn with_end(p: &std::path::Path) -> String {
+    let mut s = shorten(p);
+    if !s.ends_with(std::path::MAIN_SEPARATOR) {
+        s.push(std::path::MAIN_SEPARATOR);
+    }
+    s
+}
+
+/// The folder above what is typed, and the one that was left. A name typed halfway only
+/// goes away. Above the home folder it goes on with real paths, up to the top.
+fn up(typed: &str) -> (String, Option<PathBuf>) {
+    let here = expand(typed);
+    let halfway = !typed.ends_with(['/', '\\']) && typed.trim() != "~" && !here.is_dir();
+    match here.parent().filter(|p| !p.as_os_str().is_empty()) {
+        Some(above) if halfway => (with_end(above), None),
+        Some(above) => (with_end(above), Some(here.components().collect())),
+        None => (with_end(&here), None),
+    }
+}
+
+pub fn expand(typed: &str) -> PathBuf {
+    match typed.trim().strip_prefix('~') {
+        Some(rest) => config::home().join(rest.trim_start_matches(['/', '\\'])),
+        None => PathBuf::from(typed.trim()),
+    }
+}
+
+/// The folders whose path starts with what was typed.
+fn folders(typed: &str) -> Vec<String> {
+    let path = expand(typed);
+    let (dir, start) = if typed.ends_with(['/', '\\']) || typed == "~" {
+        (path, String::new())
+    } else {
+        let start = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+        (path.parent().map(Into::into).unwrap_or_default(), start)
+    };
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.path().is_dir());
+    let mut found: Vec<String> = entries
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().to_lowercase();
+            name.starts_with(&start) && (start.starts_with('.') || !name.starts_with('.'))
+        })
+        .map(|e| e.path().to_string_lossy().into_owned())
+        .collect();
+    found.sort_by_key(|f| f.to_lowercase());
+    found
+}

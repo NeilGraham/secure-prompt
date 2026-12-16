@@ -1,0 +1,21 @@
+
+  Secure Prompt 1.0.0  ·  alice
+
+  ❯ PC          ● gaming-pc    ○ office-pc    ■ studio  ✓ · attic    × old-laptop
+
+                Status     · off; it will be woken when you start
+                Graphics   known when it is on
+                Model      known when it is on
+                Through    home, as alice
+
+    Tool      ✓ Claude Code    opencode
+    Sandbox   ✓ On    Off                Protects this computer from mistakes
+    Edits     ✓ This folder    Nothing   All else stays as it is
+    Internet  ✓ Off    On                It reaches nothing but the model
+    Approval    Manual    Accept edits    Plan    Auto  ✓ Bypass
+    Folder      /home/alice/code/website
+    Chat      ✓ New    Continue          Kept encrypted
+
+  attic wakes up, then Claude Code starts in a sandbox without internet.
+
+  Enter to start · ↑↓ move · ←→ change · ? more · q quit

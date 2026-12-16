@@ -1,0 +1,15 @@
+
+  Secure Prompt 1.0.0  ·  alice
+
+  You are alice on home. Choose a password for this computer
+  It encrypts your chats here and never leaves this computer. Nobody can recover them
+  without it.
+
+    Password  •••••••••••••••••••••
+  ❯ Again     •••••••••••••█
+
+    ✓ At least 12 characters (21)
+    ✓ Strength: very strong
+    · The two are not the same yet
+
+  Enter to continue · Tab to switch fields · Ctrl+R to show it · Esc to go back

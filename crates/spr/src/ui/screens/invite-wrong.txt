@@ -1,0 +1,12 @@
+
+  Secure Prompt 1.0.0  ·  alice
+
+  Paste your invite
+  It starts with spr- and works once. You got it from the person whose PC you
+  will use, or from spr on another computer of yours.
+
+  ❯ █
+
+    × the invite is damaged; copy it again
+
+  Enter to continue · Esc to quit

@@ -1,0 +1,17 @@
+
+  Secure Prompt 1.0.0  ·  alice
+
+  Choose a password for this computer
+  It encrypts your chats here and never leaves this computer. Nobody can recover them
+  without it.
+
+  ❯ Password  MY LONG PASSWORD█
+    Again
+
+    ✓ At least 12 characters (16)
+    ✓ Strength: strong
+    · Both are the same
+
+  ▲ Everything is in capitals. Is Caps Lock on?
+
+  Enter to continue · Tab to switch fields · Ctrl+R to hide it · Esc to go back

@@ -1,0 +1,10 @@
+#!/bin/bash
+# Claim the GPU for the owner's local Basalt. Never fails the owner's service.
+mkdir -p /run/fleet-owner
+touch /run/fleet-owner/local-basalt
+systemctl is-active --quiet fleet-node || exit 0
+up() { ss -Hltn 'sport = :8090' | grep -q .; }
+for _ in $(seq 1 30); do up || exit 0; sleep 1; done
+# A remote request is still running after 30 s: the owner wins.
+systemctl restart fleet-node
+exit 0

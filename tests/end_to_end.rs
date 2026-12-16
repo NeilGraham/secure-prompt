@@ -40,14 +40,16 @@ fn program(name: &str) -> PathBuf {
     dir.join(name)
 }
 
-/// A port nothing uses, and that no other test here is given.
+/// A port nothing uses, and that no other test here is given. It is from below the range
+/// (32768 and up) in which systems pick ports for connections that programs make, or one
+/// could take it before our program does.
 fn free_port() -> u16 {
-    static GIVEN: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(vec![]);
+    static NEXT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+    let start = std::process::id() as u16 % 10_000;
     loop {
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        let mut given = GIVEN.lock().unwrap();
-        if !given.contains(&port) {
-            given.push(port);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let port = 20_000 + start.wrapping_add(n) % 12_000;
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
             return port;
         }
     }

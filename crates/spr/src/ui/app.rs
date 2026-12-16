@@ -316,9 +316,9 @@ impl App {
 
     pub fn rows(&self) -> Vec<Row> {
         let model = (!self.models().is_empty()).then_some(Row::Model);
-        let rows = [Row::Pc].into_iter().chain(model).chain([Row::Tool, Row::Sandbox]);
+        let rows = [Row::Pc].into_iter().chain(model).chain([Row::Tool, Row::Folder, Row::Chat, Row::Sandbox]);
         let more = if self.open { vec![Row::Settings] } else { vec![Row::Edits, Row::Internet] };
-        rows.chain(more).chain([Row::Approval, Row::Folder, Row::Chat]).collect()
+        rows.chain(more).chain([Row::Approval]).collect()
     }
 
     pub fn paste(&mut self, text: &str) {

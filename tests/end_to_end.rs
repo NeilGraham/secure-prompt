@@ -532,9 +532,9 @@ fn the_menu_from_the_first_start_to_a_chat_and_back() {
     t.wait("nobody is using it");
     everything += &t.forget();
     t.press("s");
-    t.wait("It can reach and change everything");
+    t.wait("It can reach the internet, and read");
     t.press("s");
-    t.wait("It reaches nothing but the model");
+    t.wait("it gets only what the next rows allow");
     t.press("\r");
     t.wait("SANDBOX");
     t.wait("Your chat is stored encrypted.");

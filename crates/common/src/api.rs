@@ -94,6 +94,33 @@ pub struct Gpu {
     pub busy_pct: i64,
 }
 
+/// What else the PC is made of.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Machine {
+    pub system: String,
+    pub cpu: String,
+    pub threads: u32,
+    pub ram_mib: i64,
+    pub ram_used_mib: i64,
+}
+
+impl Machine {
+    /// Reads "machine: SYSTEM | CPU | THREADS | RAM IN KB | FREE RAM IN KB", as the scripts
+    /// for PCs that are reached over SSH print it.
+    pub fn read(line: &str) -> Option<Self> {
+        let f: Vec<&str> = line.trim().strip_prefix("machine: ")?.split('|').map(str::trim).collect();
+        let [system, cpu, threads, ram, free] = f[..] else { return None };
+        let (ram, free): (i64, i64) = (ram.parse().ok()?, free.parse().ok()?);
+        Some(Self {
+            system: system.into(),
+            cpu: cpu.into(),
+            threads: threads.parse().ok()?,
+            ram_mib: ram / 1024,
+            ram_used_mib: (ram - free) / 1024,
+        })
+    }
+}
+
 /// A model a PC offers.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -124,6 +151,9 @@ pub struct Status {
     /// Someone is signed in at the PC, with the screen unlocked.
     pub person: bool,
     pub gpus: Vec<Gpu>,
+    /// Older gateways do not send it.
+    #[serde(default)]
+    pub machine: Option<Machine>,
 }
 
 /// The server's answer to a report.

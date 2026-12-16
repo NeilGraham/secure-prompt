@@ -42,6 +42,7 @@ async fn report(gateway: &Gateway, server: &Client) -> Result<()> {
         busy_owner,
         person: gateway.config.owner.show_presence && gateway.eyes.person().await,
         gpus,
+        machine: gateway.eyes.machine().await,
     };
     let body = serde_json::to_vec(&Report { node: gateway.bundle.node.clone(), status })?;
     let url: hyper::Uri = format!("{}/v1/report", gateway.bundle.server).parse()?;

@@ -222,7 +222,7 @@ fn choices_end_up_in_the_options() {
     let mut a = app(Page::Main);
     press(&mut a, &[Down, Down, Down, Down, Down, Up, Up, Up, Up, Up]);
     assert_eq!((a.pc.as_str(), a.row, a.options().mode), ("gaming-pc", Row::Pc, SAFE), "moving changes nothing");
-    press(&mut a, &[Right, Down, Down, Right, Down, Right, Down, Right, Down, Down, Down, Right]);
+    press(&mut a, &[Right, Down, Down, Right, Down, Down, Right, Down, Right, Down, Right, Down]);
     let o = a.options();
     assert_eq!(o.pc.as_deref(), Some("office-pc"));
     assert_eq!((o.tool, o.mode), (Tool::Opencode, Mode::Open { my_settings: true }));

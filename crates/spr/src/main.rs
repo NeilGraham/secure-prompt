@@ -31,34 +31,44 @@ use ssh::Ssh;
 use std::{path::PathBuf, sync::Arc};
 
 const USAGE: &str = "
+Start
   spr                           the menu: choose a PC and start
-  spr join INVITE               join a server with the invite you were sent
   spr run claude|opencode [options] [FOLDER] [-- ARGUMENTS FOR THE TOOL]
-                                start it in FOLDER (default: here), in the sandbox:
-                                no internet, encrypted history
-      --continue                go on with the last chat in that folder
-      --pc NAME                 use this PC (default: the best one now)
-      --read-only               it cannot change any file at all
-      --internet                it can reach public websites; it sees no files of yours but the folder
-      --no-sandbox              internet, all your files, and its chats are not encrypted
-      --no-sandbox --my-settings   the same with your own settings, plugins and history
-      --model NAME              if the PC has more than one model
-      --approve HOW             manual, edits, plan, auto or bypass: what it may do without
-                                asking (opencode: manual or bypass)
-      --ssh HOST [--mac MAC]    a PC you have an SSH login to, without an invite
+                                start without the menu, in FOLDER (default: here)
+
+Your PCs
   spr status                    your PCs and what they are doing
   spr wake NAME                 turn a PC on
   spr bench NAME                measure how fast each of its models writes
   spr keep [MINUTES]            how long a PC over SSH keeps the model loaded after you stop
-  spr install claude|opencode   download a tool
-  spr update                    update the tools you have
+
+Servers and your computers
+  spr join INVITE               join a server with the invite you were sent
   spr servers [leave NAME]      the servers this computer has joined
   spr add-computer [SERVER]     a code to use spr as yourself on another computer, too
   spr computers [remove NAME]   your computers; remove one that you lost
-  spr passwd                    change your password
+
+This computer
+  spr install claude|opencode   download a tool
+  spr update                    update the tools you have
   spr doctor                    check, and repair, what the sandbox needs
+  spr passwd                    change your password
   spr usage                     your own record of requests (only on this computer)
   spr vault wipe                delete your encrypted history and this computer's key
+  spr version                   the version of spr
+  spr help                      this text
+
+Options of spr run (without any: in the sandbox, no internet, encrypted history)
+  --continue                    go on with the last chat in that folder
+  --pc NAME                     use this PC (default: the best one now)
+  --model NAME                  if the PC has more than one model
+  --approve HOW                 manual, edits, plan, auto or bypass: what it may do without
+                                asking (opencode: manual or bypass)
+  --read-only                   it cannot change any file at all
+  --internet                    it can reach public websites; it sees no files of yours but the folder
+  --no-sandbox                  internet, all your files, and its chats are not encrypted
+  --no-sandbox --my-settings    the same with your own settings, plugins and history
+  --ssh HOST [--mac MAC]        a PC you have an SSH login to, without an invite
 ";
 
 fn main() {
@@ -97,6 +107,10 @@ async fn main_async(args: Vec<String>) -> Result<i32> {
         Some(at) => (args[..at].to_vec(), args[at + 1..].to_vec()),
         None => (args, vec![]),
     };
+    if own.first().is_some_and(|a| a == "help") || own.iter().any(|a| a == "--help" || a == "-h") {
+        print!("Secure Prompt (spr) {VERSION}\n{USAGE}");
+        return Ok(0);
+    }
     let mut args = Arguments::from_vec(own.into_iter().map(Into::into).collect());
     let command = args.subcommand()?.unwrap_or_default();
     match command.as_str() {

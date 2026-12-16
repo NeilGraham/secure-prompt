@@ -3,7 +3,7 @@
 //! engine there. This is the other part: a second session that tells how the PC is.
 
 use crate::{log::log, system};
-use fleet_common::api::Gpu;
+use fleet_common::api::{Gpu, Machine};
 use serde::Deserialize;
 use std::{
     process::Stdio,
@@ -35,17 +35,24 @@ pub struct Seen {
     paused: bool,
 }
 
+/// What the watch printed last, and when.
+#[derive(Default)]
+pub struct Sight {
+    seen: Option<(Instant, Seen)>,
+    machine: Option<Machine>,
+}
+
 /// How the gateway sees its PC.
 #[derive(Clone)]
 pub enum Eyes {
     Here,
-    There(Arc<Mutex<Option<(Instant, Seen)>>>),
+    There(Arc<Mutex<Sight>>),
 }
 
 impl Eyes {
     pub fn new(config: Option<Config>) -> Self {
         let Some(config) = config else { return Eyes::Here };
-        let seen = Arc::new(Mutex::new(None));
+        let seen = Arc::new(Mutex::new(Sight::default()));
         tokio::spawn(watch_for_ever(config, seen.clone()));
         Eyes::There(seen)
     }
@@ -54,7 +61,7 @@ impl Eyes {
     fn last(&self) -> Option<Seen> {
         let Eyes::There(seen) = self else { return None };
         let seen = seen.lock().unwrap_or_else(|e| e.into_inner());
-        seen.as_ref().filter(|(at, _)| at.elapsed() < SILENCE).map(|(_, s)| s.clone())
+        seen.seen.as_ref().filter(|(at, _)| at.elapsed() < SILENCE).map(|(_, s)| s.clone())
     }
 
     pub fn reachable(&self) -> bool {
@@ -75,13 +82,20 @@ impl Eyes {
         }
     }
 
+    pub async fn machine(&self) -> Option<Machine> {
+        match self {
+            Eyes::Here => system::machine().await,
+            Eyes::There(sight) => sight.lock().unwrap_or_else(|e| e.into_inner()).machine.clone(),
+        }
+    }
+
     /// Paused at the PC itself, if that is another one.
     pub fn paused(&self) -> bool {
         self.last().is_some_and(|s| s.paused)
     }
 }
 
-async fn watch_for_ever(config: Config, seen: Arc<Mutex<Option<(Instant, Seen)>>>) {
+async fn watch_for_ever(config: Config, sight: Arc<Mutex<Sight>>) {
     let Some((program, args)) = config.watch.split_first() else {
         return log("remote: no watch command");
     };
@@ -99,17 +113,20 @@ async fn watch_for_ever(config: Config, seen: Arc<Mutex<Option<(Instant, Seen)>>
         {
             let mut lines = BufReader::new(out).lines();
             while let Ok(Ok(Some(line))) = timeout(SILENCE, lines.next_line()).await {
+                if let Some(machine) = Machine::read(&line) {
+                    sight.lock().unwrap_or_else(|e| e.into_inner()).machine = Some(machine);
+                }
                 let Some(s) = read(&line) else { continue };
                 if !std::mem::replace(&mut on, true) {
                     log("remote: the PC can be reached");
                 }
-                *seen.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), s));
+                sight.lock().unwrap_or_else(|e| e.into_inner()).seen = Some((Instant::now(), s));
             }
         }
         if std::mem::replace(&mut on, false) {
             log("remote: the PC cannot be reached");
         }
-        *seen.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        sight.lock().unwrap_or_else(|e| e.into_inner()).seen = None;
         sleep(TRY_AGAIN).await;
     }
 }

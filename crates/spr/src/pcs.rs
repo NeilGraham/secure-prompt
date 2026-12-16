@@ -9,7 +9,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail};
 use fleet_common::{
-    api::{self, Model},
+    api::{self, Machine, Model},
     printable,
 };
 use std::{sync::Arc, time::Duration};
@@ -67,6 +67,15 @@ pub struct Pc {
     pub person: bool,
     pub context: u64,
     pub card: Option<Card>,
+    pub machine: Option<Machine>,
+}
+
+/// A processor's name without what is the same in all of them.
+pub fn processor(name: &str) -> String {
+    let name = printable(name).replace("(R)", "").replace("(TM)", "");
+    let name = name.split(" @ ").next().unwrap_or("").trim().trim_end_matches(" Processor").trim_end_matches(" CPU");
+    let words = name.split_whitespace().filter(|w| !w.ends_with("-Core"));
+    words.collect::<Vec<_>>().join(" ")
 }
 
 /// A graphics card and how much of its memory is taken.
@@ -99,15 +108,16 @@ impl Pc {
             None if n.wakeable => State::Off,
             None => State::Unreachable,
         };
-        let (mut models, mut context, mut card, mut person) = (vec![], 0, None, false);
+        let (mut models, mut context, mut card, mut machine, mut person) = (vec![], 0, None, None, false);
         if let Some(s) = n.status {
             card = s.gpus.first().map(|g| Card::new(&g.name, g.used_mib, g.total_mib));
+            machine = s.machine;
             (models, context, person) = (known(s.models), s.context, s.person);
         }
         let node = printable(&n.name);
         let name = if several { format!("{node}@{}", server.login.name) } else { node };
         let way = Way::Gateway { url: n.url, server: server.clone(), node: n.name };
-        Pc { name, way, state, models, person, context, card }
+        Pc { name, way, state, models, person, context, card, machine }
     }
 
     /// The state, and for a PC that can be used, whether someone is at it.
@@ -120,7 +130,12 @@ impl Pc {
 
     pub fn line(&self) -> String {
         let card = self.card.as_ref().map(|c| format!("{}, {} of {} GB used", c.name, c.used_gb, c.total_gb));
-        let detail: Vec<String> = self.models.iter().map(about).chain(card).collect();
+        let gb = |mib: i64| (mib + 512) / 1024;
+        let machine = self
+            .machine
+            .as_ref()
+            .map(|m| format!("{}, {} of {} GB RAM used", processor(&m.cpu), gb(m.ram_used_mib), gb(m.ram_mib)));
+        let detail: Vec<String> = self.models.iter().map(about).chain(card).chain(machine).collect();
         format!("{:<14} {:<21} {}", self.name, self.words(), detail.join(" · ")).trim_end().into()
     }
 }
@@ -275,6 +290,13 @@ pub mod tests {
             person: false,
             context: 0,
             card,
+            machine: on.then(|| Machine {
+                system: "Windows 11".into(),
+                cpu: "AMD Ryzen 9 0000X 16-Core Processor".into(),
+                threads: 32,
+                ram_mib: 130_000,
+                ram_used_mib: 40_000,
+            }),
         }
     }
 
@@ -287,6 +309,12 @@ pub mod tests {
         let mut pcs = pcs;
         pcs[2].person = true;
         assert_eq!(best(&pcs).unwrap().name, "a", "leaves the person at the other one alone");
+    }
+
+    #[test]
+    fn processors_in_short() {
+        assert_eq!(processor("AMD Ryzen 9 0000X 16-Core Processor            "), "AMD Ryzen 9 0000X");
+        assert_eq!(processor("Intel(R) Core(TM) i9-0000K CPU @ 3.60GHz"), "Intel Core i9-0000K");
     }
 
     #[test]

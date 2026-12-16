@@ -3,20 +3,21 @@
 
   ❯ PC          None yet
 
-
-
-
-
-  ▲ The server cannot be reached. Is your network connected, for example Tailscale? Trying again.
-
     Tool      ✓ Claude Code    opencode
-    Sandbox   ✓ On    Off                Protects this computer from mistakes
-    Edits     ✓ This folder    Nothing   All else stays as it is
-    Internet  ✓ Off    On                It reaches nothing but the model
-    Approval    Manual    Accept edits    Plan    Auto  ✓ Bypass
     Folder      /home/alice/code/website
-    Chat      ✓ New    Continue          Kept encrypted
+    Chat      ✓ New    Continue
 
+    Sandbox   ✓ On    Off
+    Edits     ✓ This folder    Nothing
+    Internet  ✓ Off    On
+    Approval    Manual    Accept edits    Plan    Auto  ✓ Bypass
+
+  ── PC ──────────────────────────────────────────────────────────────────────────────────────────────────────
+  The server cannot be reached. Is your network connected, for example Tailscale? Trying
+  again.
+
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 
   Enter to start · ↑↓ move · ←→ change · ? more · q quit

@@ -2,23 +2,23 @@
   Secure Prompt 1.0.0
 
   ❯ PC        ✓ ● gaming-pc
-
-                Status     ● ready, and nobody is using it
-                Graphics   RTX 4090  ━━━━━━────  14 of 24 GB in use
-                Model      qwen4
-                Through    home, as alice
-
-    i to use an invite and see more PCs. This computer has not used one yet.
-
     Model     ✓ qwen4
-    Tool      ✓ Claude Code    opencode
-    Sandbox   ✓ On    Off                Protects this computer from mistakes
-    Edits     ✓ This folder    Nothing   All else stays as it is
-    Internet  ✓ Off    On                It reaches nothing but the model
-    Approval    Manual    Accept edits    Plan    Auto  ✓ Bypass
-    Folder      /home/alice/code/website
-    Chat      ✓ New    Continue          Kept encrypted
 
+    Tool      ✓ Claude Code    opencode
+    Folder      /home/alice/code/website
+    Chat      ✓ New    Continue
+
+    Sandbox   ✓ On    Off
+    Edits     ✓ This folder    Nothing
+    Internet  ✓ Off    On
+    Approval    Manual    Accept edits    Plan    Auto  ✓ Bypass
+
+  ── PC ──────────────────────────────────────────────────────────────────────
+  Status     ● ready, and nobody is using it  through home
+  Graphics   ━━━━━━────  14 of 24 GB in use   RTX 4090
+  Memory     ━━━───────  39 of 127 GB in use  RAM
+  Processor  AMD Ryzen 9 0000X, 32 threads, Windows 11
+  ────────────────────────────────────────────────────────────────────────────
   Claude Code will run on gaming-pc in a sandbox without internet.
 
-  Enter to start · ↑↓ move · ←→ change · ? more · q quit
+  Enter to start · ↑↓ move · ←→ change · i use an invite · ? more · q quit

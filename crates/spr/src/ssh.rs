@@ -9,7 +9,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail};
 use fleet_common::{
-    api::Model,
+    api::{Machine, Model},
     http::{self, Connection},
     printable, wol,
 };
@@ -24,9 +24,10 @@ use tokio::{
 const SERVE: &str = "bash /c/llm/qwen-serve.sh"; // and the minutes to stay loaded afterwards
 const ENGINE: &str = "127.0.0.1:8080";
 
-/// Prints "ready", "on" or "paused", the graphics card, whether the sign-in or lock
+/// Prints what the PC is made of, then "ready", "on" or "paused", the graphics card, whether the sign-in or lock
 /// screen is showing, and what is known about the model. It only looks.
 const LOOK: &str = r#"
+echo "machine: $(case $(uname -s) in *-10.0-[3-9]????*|*-10.0-2[2-9]???*) echo Windows 11;; *) echo Windows;; esac) | $(sed -n 's/^model name[^:]*: *//p' /proc/cpuinfo | head -1) | $(grep -c ^processor /proc/cpuinfo) | $(awk '/^MemTotal/{t=$2} /^MemFree/{f=$2} END{print t " | " f}' /proc/meminfo)"
 if [ -e /c/llm/owner/pause ]; then echo paused
 elif curl -s -m 2 http://127.0.0.1:8080/health | grep -q '"ok"'; then echo ready
 else echo on; fi
@@ -64,12 +65,12 @@ impl Ssh {
 
     pub async fn look(&self, pc: &SshPc) -> Pc {
         let seen = self.script(&pc.host, LOOK).await;
-        let nothing = |state| Seen { state, card: None, person: false, models: vec![] };
-        let Seen { state, card, person, models } = match &seen {
+        let nothing = |state| Seen { state, card: None, machine: None, person: false, models: vec![] };
+        let Seen { state, card, machine, person, models } = match &seen {
             Some(text) => read_look(text),
             None => nothing(if pc.mac.is_some() { State::Off } else { State::Unreachable }),
         };
-        Pc { name: pc.host.clone(), way: Way::Ssh(pc.clone()), state, models, person, context: 0, card }
+        Pc { name: pc.host.clone(), way: Way::Ssh(pc.clone()), state, models, person, context: 0, card, machine }
     }
 
     /// Wakes the PC over the local network and waits until it answers.
@@ -125,12 +126,14 @@ impl Ssh {
 struct Seen {
     state: State,
     card: Option<Card>,
+    machine: Option<Machine>,
     person: bool,
     models: Vec<Model>,
 }
 
 fn read_look(text: &str) -> Seen {
-    let mut lines = text.lines();
+    let machine = text.lines().find_map(Machine::read);
+    let mut lines = text.lines().filter(|l| !l.starts_with("machine: "));
     let word = lines.next().unwrap_or("").trim();
     let fields: Vec<&str> = lines.next().unwrap_or("").split(',').map(str::trim).collect();
     let number = |i: usize| fields.get(i).and_then(|x| x.parse::<i64>().ok()).unwrap_or(0);
@@ -144,7 +147,7 @@ fn read_look(text: &str) -> Seen {
     };
     let person = lines.next().is_some_and(|l| l.trim() == "person");
     let model = lines.next().and_then(|l| serde_json::from_str(l).ok());
-    Seen { state, card, person, models: pcs::known(model.into_iter().collect()) }
+    Seen { state, card, machine, person, models: pcs::known(model.into_iter().collect()) }
 }
 
 /// Sends the wake-up packet on every network this computer is connected to.
@@ -202,14 +205,18 @@ mod tests {
 
     #[test]
     fn looking_at_a_pc() {
-        let look = |s: &str| read_look(&s.replace('|', "\r\n"));
+        let look = |s: &str| read_look(&s.replace('|', "\r\n").replace('¦', "|"));
         let card = |used_gb| Some(Card { name: "RTX 0000".into(), used_gb, total_gb: 24 });
-        let seen = look("ready|NVIDIA GeForce RTX 0000, 24564, 21000|person|{\"name\":\"qwen4\",\"size_gb\":27}");
+        let seen = look(
+            "machine: Windows 11 ¦ Ryzen ¦ 16 ¦ 64638772 ¦ 60444468|ready|NVIDIA GeForce RTX 0000, 24564, 21000|person|{\"name\":\"qwen4\",\"size_gb\":27}",
+        );
         assert_eq!((seen.state, seen.card, seen.person), (State::Ready, card(21), true));
+        let machine = seen.machine.unwrap();
+        assert_eq!((machine.threads, machine.ram_mib, machine.ram_used_mib), (16, 63123, 4096));
         assert_eq!(seen.models, [Model { name: "qwen4".into(), size_gb: 27, tok_s: 0 }]);
         assert_eq!(look("on|RTX 0000, 24564, 900|nobody|{\"name\":\"{file:x}\"}").models, []);
         assert_eq!(look("on|RTX 0000, 24564, 9000").state, State::InUse);
         assert_eq!(look("paused|").state, State::InUse);
-        assert_eq!(look("on"), Seen { state: State::On, card: None, person: false, models: vec![] });
+        assert_eq!(look("on"), Seen { state: State::On, card: None, machine: None, person: false, models: vec![] });
     }
 }

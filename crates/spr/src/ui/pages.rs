@@ -6,12 +6,12 @@ use super::{
 };
 use crate::{
     agent::Approval,
-    pcs::{Pc, State, Way, figures},
+    pcs::{Pc, State, Way, figures, processor},
     term::{MIN_PASSWORD, all_capitals},
     tools::Tool,
 };
 use Style::*;
-use fleet_common::{VERSION, api::Invite};
+use fleet_common::{VERSION, api::Invite, printable};
 use std::time::Duration;
 
 pub const MIN_SIZE: (usize, usize) = (80, 24);
@@ -261,78 +261,38 @@ fn code(p: &mut Sheet, app: &App, invite: &Invite, until: Duration, copied: bool
 
 // --- the main page ---
 
+/// Above, nothing but choices; below the rule, what the row that is pointed at means.
 fn main(p: &mut Sheet, app: &App) {
-    let choice = |chosen: bool, name: &str, strong: Style| {
-        let (style, tick) = if chosen { (strong, p.s.tick) } else { (Dim, " ") };
-        (style, format!("{tick} {name}"))
-    };
-    let two = |a: (bool, &str), b: (bool, &str)| {
-        vec![choice(a.0, a.1, AccentBold), (Plain, "  ".into()), choice(b.0, b.1, AccentBold)]
-    };
-    let mut rows: Vec<(Row, &str, Line, &str)> = vec![(Row::Pc, "PC", pc_names(app, p), "")];
-    if !app.models().is_empty() {
-        let names: Vec<_> = app.models().iter().map(|m| vec![(Plain, m.name.clone())]).collect();
-        rows.push((Row::Model, "Model", side_by_side(p, &names, app.model_at()), ""));
-    }
-    let tool = |t: Tool| (app.tool == t, t.title());
-    rows.push((Row::Tool, "Tool", two(tool(Tool::Claude), tool(Tool::Opencode)), ""));
-    if app.open {
-        let off = choice(true, &format!("{} Off", p.s.warning), WarnBold);
-        let values = vec![choice(false, "On", AccentBold), (Plain, "  ".into()), off];
-        rows.push((Row::Sandbox, "Sandbox", values, "It can reach and change everything"));
-        let explanation = if app.my_settings { "Your settings and plugins" } else { "A clean profile that spr keeps" };
-        let values = two((!app.my_settings, "Separate"), (app.my_settings, "My own"));
-        rows.push((Row::Settings, "Settings", values, explanation));
-    } else {
-        rows.push((Row::Sandbox, "Sandbox", two((true, "On"), (false, "Off")), "Protects this computer from mistakes"));
-        let explanation = if app.read_only { "It can read, and change nothing" } else { "All else stays as it is" };
-        let values = two((!app.read_only, "This folder"), (app.read_only, "Nothing"));
-        rows.push((Row::Edits, "Edits", values, explanation));
-        let explanation = match app.internet {
-            true => "Public sites; hides your other files",
-            false => "It reaches nothing but the model",
-        };
-        rows.push((Row::Internet, "Internet", two((!app.internet, "Off"), (app.internet, "On")), explanation));
-    }
-    rows.push((Row::Approval, "Approval", approvals(app, p), ""));
-    let folder = fit(&shorten(&app.folder), p.columns - 16, p.s.more);
-    rows.push((Row::Folder, "Folder", vec![(Plain, format!("  {folder}"))], ""));
-    let history = match (app.resume, app.open) {
-        (true, _) => "The last chat in this folder",
-        (false, false) => "Kept encrypted",
-        (false, true) => "Kept unencrypted",
-    };
-    rows.push((Row::Chat, "Chat", two((!app.resume, "New"), (app.resume, "Continue")), history));
-
-    let length = |values: &Line| values.iter().map(|(_, t)| width(t)).sum::<usize>();
-    let longest = rows.iter().filter(|r| !r.3.is_empty()).map(|r| length(&r.2)).max().unwrap_or(0);
-    for (row, label, values, explanation) in rows {
+    for row in app.rows() {
+        if matches!(row, Row::Tool | Row::Sandbox) {
+            p.blank(); // where, what, and what it may do
+        }
         let here = row == app.row;
         let mut line: Line = vec![
             (Plain, MARGIN.into()),
             (Accent, if here { p.s.pointer.into() } else { " ".into() }),
-            (if here { Bold } else { Plain }, format!(" {label:<10}")),
+            (if here { Bold } else { Dim }, format!(" {:<10}", label(row))),
         ];
-        let used = length(&values);
-        line.extend(values);
-        if !explanation.is_empty() {
-            let style = if app.open && row == Row::Sandbox { Warn } else { Dim };
-            let pad = longest - used + 3;
-            let text = fit(explanation, p.columns.saturating_sub(12 + used + pad), p.s.more);
-            line.push((style, format!("{}{text}", " ".repeat(pad))));
-        }
+        line.extend(values(p, app, row));
         p.lines.push(line);
-        if row == Row::Pc {
-            about_pc(p, app);
-        }
     }
     p.blank();
+    let name = format!(" {} ", label(app.row));
+    let rest = p.columns.saturating_sub(width(&name) + 2);
+    let (start, rest) = (p.s.bar_rest.repeat(2), p.s.bar_rest.repeat(rest));
+    p.line(vec![(Dim, &start), (Bold, &name), (Dim, &rest)]);
+    // Always as many lines, so that nothing jumps.
+    const ABOUT: usize = 4;
+    let end = p.lines.len() + ABOUT;
+    about(p, app);
+    p.lines.resize(end, vec![]);
+    p.line(vec![(Dim, &p.s.bar_rest.repeat(p.columns))]);
     if let Some((good, text)) = &app.note {
         let (style, symbol) = if *good { (Good, p.s.tick) } else { (Warn, p.s.warning) };
         p.line(vec![(style, symbol), (Plain, &format!(" {text}"))]);
-    } else if app.row == Row::Approval {
-        let (style, text) = about_approval(app);
-        p.line(vec![(style, text)]);
+    } else if let Some(trouble) = app.trouble.as_ref().filter(|_| app.chosen().is_some() || app.row != Row::Pc) {
+        let trouble = fit(trouble, p.columns - 2, p.s.more);
+        p.line(vec![(Warn, p.s.warning), (Plain, &format!(" {trouble}"))]);
     } else if let Some(pc) = app.chosen() {
         summary(p, app, pc);
     } else {
@@ -344,8 +304,86 @@ fn main(p: &mut Sheet, app: &App) {
         Row::Model => keys[0] = ("Enter", "to compare"),
         _ => {}
     }
+    if app.servers.is_empty() {
+        keys.push(("i", "use an invite"));
+    }
     keys.extend([("?", "more"), ("q", "quit")]);
     p.keys(&keys);
+}
+
+fn label(row: Row) -> &'static str {
+    match row {
+        Row::Pc => "PC",
+        Row::Model => "Model",
+        Row::Tool => "Tool",
+        Row::Folder => "Folder",
+        Row::Chat => "Chat",
+        Row::Sandbox => "Sandbox",
+        Row::Edits => "Edits",
+        Row::Internet => "Internet",
+        Row::Settings => "Settings",
+        Row::Approval => "Approval",
+    }
+}
+
+/// The choices of a row, the chosen one ticked.
+fn values(p: &Sheet, app: &App, row: Row) -> Line {
+    let choice = |chosen: bool, name: &str, strong: Style| {
+        let (style, tick) = if chosen { (strong, p.s.tick) } else { (Dim, " ") };
+        (style, format!("{tick} {name}"))
+    };
+    let two = |first: bool, a: &str, b: &str| {
+        vec![choice(first, a, AccentBold), (Plain, "  ".into()), choice(!first, b, AccentBold)]
+    };
+    match row {
+        Row::Pc => pc_names(app, p),
+        Row::Model => {
+            let names: Vec<_> = app.models().iter().map(|m| vec![(Plain, m.name.clone())]).collect();
+            side_by_side(p, &names, app.model_at())
+        }
+        Row::Tool => two(app.tool == Tool::Claude, Tool::Claude.title(), Tool::Opencode.title()),
+        Row::Folder => vec![(Plain, format!("  {}", fit(&shorten(&app.folder), p.columns - 16, p.s.more)))],
+        Row::Chat => two(!app.resume, "New", "Continue"),
+        Row::Sandbox if app.open => {
+            let off = choice(true, &format!("{} Off", p.s.warning), WarnBold);
+            vec![choice(false, "On", AccentBold), (Plain, "  ".into()), off]
+        }
+        Row::Sandbox => two(true, "On", "Off"),
+        Row::Edits => two(!app.read_only, "This folder", "Nothing"),
+        Row::Internet => two(!app.internet, "Off", "On"),
+        Row::Settings => two(!app.my_settings, "Separate", "My own"),
+        Row::Approval => approvals(app, p),
+    }
+}
+
+/// What the row that is pointed at means, as it is set now: at most four lines.
+fn about(p: &mut Sheet, app: &App) {
+    let (style, text) = match app.row {
+        Row::Pc => return about_pc(p, app),
+        Row::Model => return about_model(p, app),
+        Row::Tool => (Plain, "The program you type in. Both use the same model on your PC."),
+        Row::Folder => (Plain, "Where it works. In the sandbox, this is the only folder it can change."),
+        Row::Chat => match (app.resume, app.open) {
+            (true, _) => (Plain, "Goes on with the last chat in this folder."),
+            (false, false) => (Plain, "Starts a new chat. Chats are kept on this computer only, encrypted."),
+            (false, true) => (Plain, "Starts a new chat. Without the sandbox, chats are kept unencrypted."),
+        },
+        Row::Sandbox if app.open => {
+            (Warn, "It can reach the internet, and read, change and delete everything that you can.")
+        }
+        Row::Sandbox => (Plain, "Protects this computer from mistakes: it gets only what the next rows allow."),
+        Row::Edits if app.read_only => (Plain, "It can read your files, and change none."),
+        Row::Edits => (Plain, "It can change files in this folder. Everything else stays as it is."),
+        Row::Internet if app.internet => (
+            Plain,
+            "It can reach public websites. So that nothing leaks, it cannot see your files outside this folder.",
+        ),
+        Row::Internet => (Plain, "It reaches nothing but the model."),
+        Row::Settings if app.my_settings => (Plain, "Uses your own settings, plugins and history of this tool."),
+        Row::Settings => (Plain, "Uses a clean profile that spr keeps, apart from your own."),
+        Row::Approval => about_approval(app),
+    };
+    p.text(style, text);
 }
 
 /// Choices in one row, the chosen one ticked; or, where they do not fit, only that one
@@ -392,77 +430,74 @@ fn state_symbol(app: &App, p: &Sheet, pc: &Pc) -> (Style, &'static str) {
     }
 }
 
-/// What is known about the chosen PC. Always as many lines, so that nothing jumps.
 fn about_pc(p: &mut Sheet, app: &App) {
     const BAR: usize = 10;
-    p.blank();
-    let mut about: Vec<(&str, Line)> = vec![];
-    if let Some(pc) = app.chosen() {
-        let status = match pc.state {
-            State::Ready | State::Loading => pc.state.words(),
-            State::On => "on (model not loaded)",
-            State::Off => "off; it will be woken when you start",
-            other => other.words(),
-        };
-        let person = match (pc.state.usable(), pc.person) {
-            (false, _) => "",
-            (_, true) => ", and someone is using it",
-            (_, false) => ", and nobody is using it",
-        };
-        let (style, symbol) = state_symbol(app, p, pc);
-        about.push(("Status", vec![(style, format!("{symbol} ")), (Plain, format!("{status}{person}"))]));
-        let unknown = || vec![(Dim, "known when it is on".to_string())];
-        let card = pc.card.as_ref().map_or_else(unknown, |c| {
-            let filled = (c.used_gb * BAR as i64 + c.total_gb / 2) / c.total_gb.max(1);
-            let filled = filled.clamp(0, BAR as i64) as usize;
-            vec![
-                (Plain, format!("{}  ", fit(&c.name, 24, p.s.more))),
-                (Accent, p.s.bar.repeat(filled)),
-                (Dim, p.s.bar_rest.repeat(BAR - filled)),
-                (Plain, format!("  {} of {} GB in use", c.used_gb, c.total_gb)),
-            ]
-        });
-        about.push(("Graphics", card));
-        let model = app.models().get(app.model_at()).map_or_else(unknown, |m| {
-            let context = (pc.context > 0).then(|| format!("{}K context", pc.context / 1024));
-            let figures: Vec<String> = figures(m).into_iter().chain(context).collect();
-            vec![(Plain, fit(&m.name, 30, p.s.more)), (Plain, format!("  {}", figures.join(", ")))]
-        });
-        about.push(("Model", model));
-        let through = match &pc.way {
-            Way::Gateway { server, .. } => format!("{}, as {}", server.login.name, server.login.user),
-            Way::Ssh(_) => "your SSH login".into(),
-        };
-        about.push(("Through", vec![(Plain, through)]));
-    }
-    for i in 0..4 {
-        match about.get(i) {
-            Some((label, line)) => {
-                let line = line.iter().map(|(s, t)| (*s, t.as_str()));
-                p.line(
-                    [(Dim, format!("              {label:<11}"))]
-                        .iter()
-                        .map(|(s, t)| (*s, t.as_str()))
-                        .chain(line)
-                        .collect(),
-                );
-            }
-            None => p.blank(),
+    let Some(pc) = app.chosen() else {
+        if let Some(trouble) = &app.trouble {
+            p.text(Plain, trouble);
+        } else if app.pcs.is_some() && app.servers.is_empty() {
+            p.text(Plain, "This computer has not joined a server yet. Press i to use an invite.");
         }
-    }
-    if app.servers.is_empty() {
-        p.blank();
-        p.line(vec![
-            (Accent, "  i"),
-            (Plain, " to use an invite"),
-            (Dim, " and see more PCs. This computer has not used one yet."),
-        ]);
-    }
-    if let Some(trouble) = &app.trouble {
-        let trouble = fit(trouble, p.columns - 2, p.s.more);
-        p.line(vec![(Warn, p.s.warning), (Plain, &format!(" {trouble}"))]);
-    }
-    p.blank();
+        return;
+    };
+    let status = match pc.state {
+        State::Ready | State::Loading => pc.state.words(),
+        State::On => "on (model not loaded)",
+        State::Off => "off; it will be woken when you start",
+        other => other.words(),
+    };
+    let person = match (pc.state.usable(), pc.person) {
+        (false, _) => "",
+        (_, true) => ", and someone is using it",
+        (_, false) => ", and nobody is using it",
+    };
+    let through = match &pc.way {
+        Way::Gateway { server, .. } => format!("  through {}", server.login.name),
+        Way::Ssh(_) => "  through your SSH login".into(),
+    };
+    let (style, symbol) = state_symbol(app, p, pc);
+    let status = format!("{status}{person}");
+    let through = fit(&through, p.columns.saturating_sub(13 + width(&status)), p.s.more);
+    fact(p, "Status", vec![(style, format!("{symbol} ")), (Plain, status), (Dim, through)]);
+    let (bar, rest) = (p.s.bar, p.s.bar_rest);
+    let in_use = |used: i64, total: i64, what: String| -> Line {
+        let filled = ((used * BAR as i64 + total / 2) / total.max(1)).clamp(0, BAR as i64) as usize;
+        vec![
+            (Accent, bar.repeat(filled)),
+            (Dim, rest.repeat(BAR - filled)),
+            (Plain, format!("  {:<21}", format!("{used} of {total} GB in use"))),
+            (Plain, what),
+        ]
+    };
+    let more = p.s.more;
+    let card = pc.card.as_ref().map(|c| in_use(c.used_gb, c.total_gb, fit(&c.name, 28, more)));
+    fact(p, "Graphics", card.unwrap_or_else(unknown));
+    let gb = |mib: i64| (mib + 512) / 1024;
+    let memory = pc.machine.as_ref().map(|m| in_use(gb(m.ram_used_mib), gb(m.ram_mib), "RAM".into()));
+    fact(p, "Memory", memory.unwrap_or_else(unknown));
+    let machine = pc.machine.as_ref().map(|m| {
+        let system = fit(&printable(&m.system), 20, more);
+        vec![(Plain, format!("{}, {} threads, {system}", fit(&processor(&m.cpu), 30, more), m.threads))]
+    });
+    fact(p, "Processor", machine.unwrap_or_else(unknown));
+}
+
+fn about_model(p: &mut Sheet, app: &App) {
+    let (Some(m), Some(pc)) = (app.models().get(app.model_at()), app.chosen()) else { return };
+    let context = (pc.context > 0).then(|| format!("{}K context", pc.context / 1024));
+    let figures: Vec<String> = figures(m).into_iter().chain(context).collect();
+    let figures = if figures.is_empty() { unknown() } else { vec![(Plain, figures.join(", "))] };
+    fact(p, "Name", vec![(Plain, fit(&m.name, 60, p.s.more))]);
+    fact(p, "Figures", figures);
+}
+
+fn unknown() -> Line {
+    vec![(Dim, "known when it is on".to_string())]
+}
+
+fn fact(p: &mut Sheet, name: &str, what: Line) {
+    let name = (Dim, format!("{MARGIN}{name:<11}"));
+    p.lines.push([name].into_iter().chain(what).collect());
 }
 
 fn approvals(app: &App, p: &Sheet) -> Line {

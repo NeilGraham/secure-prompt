@@ -1,7 +1,7 @@
 //! Telling the control server that this PC is on and what it has free. The answer
 //! brings the list of revoked users and the right time.
 
-use crate::{REPORT_EVERY, gateway::Gateway, log::log, system};
+use crate::{REPORT_EVERY, gateway::Gateway, log::log};
 use anyhow::Result;
 use fleet_common::{
     api::{ErrorReply, REPORT_SIGNATURE, Report, ReportReply, Status},
@@ -29,15 +29,18 @@ pub async fn report_for_ever(gateway: Arc<Gateway>, server: Client) {
 }
 
 async fn report(gateway: &Gateway, server: &Client) -> Result<()> {
+    if !gateway.eyes.reachable() {
+        return Ok(()); // so that the server sees it as off, and can wake it
+    }
     let engine = &gateway.config.engine;
-    let gpus = system::gpus().await;
+    let gpus = gateway.eyes.gpus().await;
     let busy_owner = gateway.live().busy.is_some();
     let status = Status {
         engine: gateway.engine.state().name().into(),
         models: engine.models.clone(),
         context: engine.context,
         busy_owner,
-        person: gateway.config.owner.show_presence && system::person().await,
+        person: gateway.config.owner.show_presence && gateway.eyes.person().await,
         gpus,
     };
     let body = serde_json::to_vec(&Report { node: gateway.bundle.node.clone(), status })?;

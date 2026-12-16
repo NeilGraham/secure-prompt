@@ -1,0 +1,39 @@
+{
+  "bundle": "/etc/fleet-pc/bundle.json",
+  "log": "/var/log/fleet-pc/gateway.log",
+  "engine": {
+    "kind": "llama.cpp",
+    "cmd": "/usr/local/lib/fleet/engine-over-ssh.sh",
+    "args": [
+      "/etc/fleet-pc/ssh_config",
+      "serve",
+      "18080"
+    ],
+    "dir": "/",
+    "url": "http://127.0.0.1:18080",
+    "api_key_file": "/etc/fleet-pc/engine.key",
+    "log": "/var/log/fleet-pc/engine.log",
+    "models": [
+      {
+        "name": "qwen4",
+        "size_gb": 29,
+        "tok_s": 150
+      }
+    ],
+    "context": 262144
+  },
+  "remote": {
+    "watch": [
+      "ssh",
+      "-F",
+      "/etc/fleet-pc/ssh_config",
+      "-T",
+      "watch"
+    ]
+  },
+  "owner": {
+    "gpu_busy_pct": 40
+  },
+  "idle_stop_minutes": 1,
+  "max_concurrent_per_user": 2
+}

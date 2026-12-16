@@ -1,7 +1,7 @@
 //! The PC's owner comes first: noticing that they need the graphics card, and
 //! stopping the engine then, or when nobody has used it for a while.
 
-use crate::{WATCH_EVERY, engine::State, gateway::Gateway, log::log, system};
+use crate::{WATCH_EVERY, engine::State, gateway::Gateway, log::log};
 use serde::Deserialize;
 use std::{
     path::{Path, PathBuf},
@@ -80,8 +80,8 @@ pub async fn watch_for_ever(gateway: Arc<Gateway>) {
     let mut waited = Duration::ZERO;
     loop {
         tokio::time::sleep(WATCH_EVERY).await;
-        let claimed = config.owner.flag_file.as_deref().is_some_and(claimed);
-        let load = system::gpus().await.first().map(|g| g.busy_pct);
+        let claimed = config.owner.flag_file.as_deref().is_some_and(claimed) || gateway.eyes.paused();
+        let load = gateway.eyes.gpus().await.first().map(|g| g.busy_pct);
 
         let mut live = gateway.live();
         let idle = if live.active == 0 { live.last_request.elapsed() } else { Duration::ZERO };
@@ -95,7 +95,7 @@ pub async fn watch_for_ever(gateway: Arc<Gateway>) {
         waited = if busy.is_some() { waited + WATCH_EVERY } else { Duration::ZERO };
         let for_owner = busy.is_some() && (live.active == 0 || waited > FINISH_WITHIN);
         // Still holding `live`, so no request can start in between.
-        if for_owner || (live.active == 0 && !idle_stop.is_zero() && idle > idle_stop) {
+        if for_owner || !gateway.eyes.reachable() || (live.active == 0 && !idle_stop.is_zero() && idle > idle_stop) {
             gateway.engine.stop();
         }
     }

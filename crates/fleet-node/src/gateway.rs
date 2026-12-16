@@ -5,6 +5,7 @@ use crate::{
     engine::Engine,
     isolate::{isolate, scrub, session},
     log::log,
+    remote::Eyes,
 };
 use fleet_common::{
     api::{Bundle, Claims, PASSED_ON, PROOF, SESSION, allowed},
@@ -35,6 +36,7 @@ pub struct Gateway {
     pub config: Config,
     pub bundle: Bundle,
     pub engine: Engine,
+    pub eyes: Eyes,
     api_key: String,
     live: Mutex<Live>,
 }
@@ -79,7 +81,14 @@ impl Gateway {
             last_request: Instant::now(),
             turns: HashMap::new(),
         };
-        Self { engine: Engine::new(config.engine.clone()), config, bundle, api_key, live: Mutex::new(live) }
+        Self {
+            engine: Engine::new(config.engine.clone()),
+            eyes: Eyes::new(config.remote.clone()),
+            config,
+            bundle,
+            api_key,
+            live: Mutex::new(live),
+        }
     }
 
     pub fn live(&self) -> MutexGuard<'_, Live> {

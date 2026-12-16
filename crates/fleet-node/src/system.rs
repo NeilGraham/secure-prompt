@@ -20,10 +20,15 @@ pub async fn gpus() -> Vec<Gpu> {
     output("nvidia-smi", &query).await.unwrap_or_default().lines().filter_map(gpu).collect()
 }
 
-fn gpu(line: &str) -> Option<Gpu> {
+pub fn gpu(line: &str) -> Option<Gpu> {
     let f: Vec<&str> = line.split(',').map(str::trim).collect();
     let number = |i: usize| f.get(i).and_then(|x| x.parse().ok()).unwrap_or(0);
-    (f.len() >= 4).then(|| Gpu { name: f[0].into(), total_mib: number(1), used_mib: number(2), busy_pct: number(3) })
+    (f.len() >= 4 && number(1) > 0).then(|| Gpu {
+        name: f[0].into(),
+        total_mib: number(1),
+        used_mib: number(2),
+        busy_pct: number(3),
+    })
 }
 
 /// Whether someone is signed in at the PC, with the screen unlocked.

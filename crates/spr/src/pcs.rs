@@ -172,7 +172,12 @@ pub async fn list(servers: &[Arc<Server>], direct: &Direct, ssh: &Ssh) -> (Vec<P
     }
     let mut over_ssh = looks.join_all().await;
     over_ssh.sort_by_key(|(i, _)| *i);
-    pcs.extend(over_ssh.into_iter().map(|(_, pc)| pc));
+    for (_, mut pc) in over_ssh {
+        if pcs.iter().any(|p| p.name == pc.name) {
+            pc.name += "@ssh"; // a server has it, too
+        }
+        pcs.push(pc);
+    }
     bench::fill_in(&mut pcs);
     (pcs, trouble)
 }

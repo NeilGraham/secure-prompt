@@ -9,6 +9,7 @@ mod gateway;
 mod isolate;
 mod log;
 mod owner;
+mod remote;
 mod report;
 mod system;
 
@@ -32,6 +33,8 @@ pub struct Config {
     /// Where to write log messages; without it, to standard error.
     log: Option<PathBuf>,
     engine: engine::Config,
+    /// If the PC with the engine is another one.
+    remote: Option<remote::Config>,
     #[serde(default)]
     owner: owner::Config,
     /// Stop the engine after this long without requests; 0 keeps it loaded.
@@ -109,6 +112,7 @@ mod tests {
         for text in [
             include_str!("../../../examples/node-linux-basalt.json"),
             include_str!("../../../examples/node-windows-llamacpp.json"),
+            include_str!("../../../examples/node-over-ssh.json"),
         ] {
             serde_json::from_str::<super::Config>(text).unwrap();
         }

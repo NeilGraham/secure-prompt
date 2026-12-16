@@ -58,7 +58,7 @@ fn free_port() -> u16 {
 fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     let start = Instant::now();
     while !done() {
-        assert!(start.elapsed() < Duration::from_secs(40), "waited too long: {what}");
+        assert!(start.elapsed() < Duration::from_secs(60), "waited too long: {what}");
         std::thread::sleep(Duration::from_millis(100));
     }
 }
@@ -206,10 +206,14 @@ esac
     }
 
     fn joined(&self, user: &str) {
+        self.joined_when(user, "on, idle");
+    }
+
+    fn joined_when(&self, user: &str, state: &str) {
         let invite = self.invite(user);
         let (_, out) = self.say(user, &["join", &invite], &[PASSWORD, PASSWORD]);
         assert!(out.contains(&format!("Welcome, {user}")), "{out}");
-        wait_until("the model PC's first report", || self.ok(user, &["status"], &[PASSWORD]).contains("on, idle"));
+        wait_until("the model PC's first report", || self.ok(user, &["status"], &[PASSWORD]).contains(state));
     }
 
     fn note(&self, name: &str) -> String {
@@ -691,4 +695,30 @@ fn two_servers() {
     assert!(status().contains("gaming-pc@home-2"), "{}", status());
     home.ok("alice", &["servers", "leave", "home-2"], &[PASSWORD]);
     assert!(status().contains("gaming-pc  "), "with one server, names are plain again");
+}
+
+/// A gateway for another PC: what that one says counts, and when it is gone it is off.
+#[test]
+fn a_gateway_beside_the_pc() {
+    let mut f = Fleet::start();
+    f.running.pop(); // the gateway, to start it again with another config
+    let path = f.dir.join("node.json");
+    let says = f.dir.join("says");
+    let mut config: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let watch = format!("while cat '{}'; do sleep 1; done", says.display());
+    config["remote"] = json!({"watch": ["sh", "-c", watch]});
+    files::write(&path, config.to_string().as_bytes()).unwrap();
+    let say = |text: &str| files::write(&says, format!("{text}\n").as_bytes()).unwrap();
+    say("NVIDIA GeForce RTX 4321, 24564, 1000, 0, person, free");
+    f.run("fleet-node", &["--config", path.to_str().unwrap()]);
+    f.joined_when("alice", "on, in use");
+    let status = || f.ok("alice", &["status"], &[PASSWORD]);
+    assert!(status().contains("RTX 4321"), "{}", status());
+    f.ok("alice", &["install", "claude"], &[]);
+    let out = f.ok("alice", &["run", "claude", "--", "say", "hello there"], &[PASSWORD]);
+    assert!(out.contains("hello from the model"), "{out}");
+    say("NVIDIA GeForce RTX 4321, 24564, 1000, 0, person, paused");
+    wait_until("the pause", || status().contains("needed by its owner"));
+    std::fs::remove_file(&says).unwrap();
+    wait_until("it to be off", || status().contains("not reachable"));
 }

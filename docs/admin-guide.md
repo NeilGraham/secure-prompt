@@ -27,6 +27,9 @@ fleet-admin node add gaming-pc --address 100.64.0.21:8443 --mac 02:00:00:00:00:0
 - **Windows:** run `fleet-node.exe --config C:\fleet\node.json` from a startup task under a separate, non-admin account with the "Log on as a
   batch job" right. Start from `examples/node-windows-llamacpp.json`, and allow inbound TCP 8443 from your private network only.
 - **Smart App Control** on Windows blocks unsigned programs, `fleet-node.exe` included. Sign it, or reach that PC over SSH (section 6).
+- **A PC that cannot run the gateway** (Smart App Control, or you do not want to install anything): let the control server's computer, or another one
+  beside it, run `fleet-node` for it. See `examples/node-over-ssh.json`, `infra/linux/engine-over-ssh.sh` and `infra/windows/pc-watch.sh`. Give it two SSH
+  keys of its own that are restricted to one command each in `authorized_keys`. Prompts then pass through that computer's memory too.
 - **Wake-on-LAN:** turn it on in the BIOS and for the network card, and turn off Fast Startup on Windows.
 
 **Several models on one PC:** list them in the engine's own config and, with the same names, under `models` in `node.json`; the first is the

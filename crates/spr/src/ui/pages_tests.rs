@@ -5,6 +5,7 @@
 use super::*;
 use crate::agent::Chat;
 use crate::run::Mode;
+use crate::tools::Tool;
 use crate::{
     config::{Last, Login},
     pcs::tests::pc,
@@ -125,6 +126,88 @@ fn a_pc_with_several_models() {
     // A PC without the wanted model gets its own usual one.
     a.pc = "office-pc".into();
     assert_eq!(a.options().model.as_deref(), Some("qwen4"));
+}
+
+/// What is loaded has its own part of the bars and can be shared; what is over the limit can be
+/// looked at and not started.
+#[test]
+fn loaded_models_and_limits() {
+    use fleet_common::{api::Loaded, room::Limits};
+    let mut a = app(Page::Main);
+    let m = |name: &str, size_gb, tok_s, vram: i64, ram: i64| Model {
+        name: name.into(),
+        size_gb,
+        tok_s,
+        vram_mib: vram * 1024,
+        ram_mib: ram * 1024,
+        about: "Hard problems.".into(),
+        ..Model::default()
+    };
+    let there = &mut a.pcs.as_mut().unwrap()[0];
+    there.models = vec![m("qwen4", 34, 690, 10, 11), m("deepseek", 260, 60, 16, 90), m("small", 8, 300, 6, 2)];
+    there.loaded = vec![Loaded { name: "qwen4".into(), vram_mib: 10 * 1024, ram_mib: 11 * 1024, running: 1 }];
+    check("main-loaded", &a);
+    let shown = text(&a, 80, 24);
+    assert!(
+        shown.contains("ready with qwen4") && shown.contains("━━████────  14 of 24 GB in use, 10 by qwen4"),
+        "{shown}"
+    );
+    // It is shared, also where the limit is reached.
+    a.limits = Limits { vram_pct: Some(50), ram_pct: Some(80) };
+    a.row = Row::Model;
+    check("main-loaded-model", &a);
+    assert_eq!(a.key(KeyCode::Enter), None, "compares");
+    press(&mut a, &[KeyCode::Esc, KeyCode::Up]);
+    assert_eq!(a.key(KeyCode::Enter), Some(Do::Start));
+
+    // The other one would take its place, and is still too much.
+    a.row = Row::Model;
+    press(&mut a, &[KeyCode::Right]);
+    assert_eq!(a.options().model.as_deref(), Some("deepseek"), "it can be looked at");
+    check("main-over", &a);
+    a.row = Row::Pc;
+    assert_eq!(a.key(KeyCode::Enter), None);
+    assert!(text(&a, 80, 24).contains("deepseek would fill 20 of 24 GB graphics memory; the limit is 50%"));
+    a.row = Row::Model;
+    press(&mut a, &[KeyCode::Enter]);
+    check("models-over", &a);
+    assert_eq!(press(&mut a, &[KeyCode::Enter]), None);
+    assert!(matches!(a.page, Page::Models { at: 1 }), "it stays there");
+    press(&mut a, &[KeyCode::Down, KeyCode::Enter]);
+    assert!(matches!(a.page, Page::Main) && a.model == "small");
+    assert!(text(&a, 80, 24).contains("needs 6 GB graphics memory and 2 GB RAM; replaces qwen4"));
+
+    // Beside the loaded one, where the engine keeps two.
+    a.limits = Limits { vram_pct: Some(80), ram_pct: None };
+    a.pcs.as_mut().unwrap()[0].together = 2;
+    assert!(a.over(&a.models()[2].clone()).is_some(), "14 + 6 of 24 GB");
+    a.limits = Limits { vram_pct: Some(90), ram_pct: None };
+    assert!(a.over(&a.models()[2].clone()).is_none());
+    assert!(!text(&a, 80, 24).contains("replaces"));
+
+    // Without a limit everything can be started. Nothing wanted: the first that fits.
+    a.limits = Limits::default();
+    assert!(a.models().to_vec().iter().all(|m| a.over(m).is_none()));
+    (a.model, a.pcs.as_mut().unwrap()[0].loaded) = (String::new(), vec![]);
+    a.limits.vram_pct = Some(90);
+    assert_eq!(a.options().model.as_deref(), Some("small"));
+    let mut plain = a;
+    plain.look.unicode = false;
+    assert!(text(&plain, 80, 24).is_ascii());
+}
+
+#[test]
+fn the_users_limits() {
+    let mut a = app(Page::Main);
+    press(&mut a, &[KeyCode::Char('?'), KeyCode::Char('5')]);
+    assert_eq!(a.key(KeyCode::Enter), Some(Do::Remember));
+    press(&mut a, &[KeyCode::Down, KeyCode::Enter]);
+    assert_eq!((a.last().limits.vram_pct, a.last().limits.ram_pct), (Some(80), Some(90)));
+    check("more-limits", &a);
+    let next = App::new(PLAIN, Page::Main, a.last(), ".".into());
+    assert_eq!(next.limits, a.limits, "remembered");
+    press(&mut a, &[KeyCode::Enter; 5]);
+    assert_eq!(a.limits.ram_pct, None, "and round again");
 }
 
 #[test]
@@ -259,6 +342,7 @@ fn quantization_and_context() {
             .iter()
             .map(|&(c, tok_s, read_tok_s, vram_mib)| Speed { context: c * 1024, tok_s, read_tok_s, vram_mib })
             .collect(),
+        ..Model::default()
     };
     let q3 = [(4, 160, 3000, 18_000), (64, 140, 2800, 19_000), (128, 110, 2500, 20_500), (256, 50, 1900, 23_900)];
     a.pcs.as_mut().unwrap()[0].models = vec![
@@ -426,7 +510,7 @@ fn how_much_it_asks() {
 #[test]
 fn how_long_the_model_stays() {
     let mut a = app(Page::Main);
-    assert_eq!(a.more_items().len(), 5, "not offered without a PC over SSH");
+    assert_eq!(a.more_items().len(), 7, "not offered without a PC over SSH");
     let to = crate::config::SshPc { host: "attic".into(), mac: None };
     a.pcs.as_mut().unwrap()[3].way = crate::pcs::Way::Ssh(to);
     a.key(KeyCode::Char('?'));

@@ -58,6 +58,8 @@ pub struct Symbols {
     pub warning: &'static str,
     pub bullet: &'static str,
     pub bar: &'static str,
+    /// The part of a bar that a loaded model takes: told apart without colours, too.
+    pub bar_model: &'static str,
     pub bar_rest: &'static str,
     pub mask: &'static str,
     /// From nothing to all, for small charts.
@@ -80,6 +82,7 @@ const UNICODE: Symbols = Symbols {
     warning: "▲",
     bullet: "·",
     bar: "━",
+    bar_model: "█",
     bar_rest: "─",
     mask: "•",
     levels: &["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"],
@@ -101,6 +104,7 @@ const ASCII: Symbols = Symbols {
     warning: "!",
     bullet: "-",
     bar: "=",
+    bar_model: "#",
     bar_rest: "-",
     mask: "*",
     levels: &["_", ".", "-", "=", "#"],

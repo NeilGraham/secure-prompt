@@ -33,16 +33,19 @@ async fn report(gateway: &Gateway, server: &Client) -> Result<()> {
         return Ok(()); // so that the server sees it as off, and can wake it
     }
     let engine = &gateway.config.engine;
-    let gpus = gateway.eyes.gpus().await;
+    let look = gateway.loads.look(gateway).await;
     let busy_owner = gateway.live().busy.is_some();
     let status = Status {
         engine: gateway.engine.state().name().into(),
-        models: engine.models.clone(),
+        models: engine.models.iter().map(|m| gateway.loads.known(m)).collect(),
         context: engine.context,
         busy_owner,
         person: gateway.config.owner.show_presence && gateway.eyes.person().await,
-        gpus,
-        machine: gateway.eyes.machine().await,
+        gpus: look.gpus,
+        machine: look.machine,
+        loaded: look.loaded,
+        together: engine.max_loaded_models,
+        limits: gateway.config.limits,
     };
     let body = serde_json::to_vec(&Report { node: gateway.bundle.node.clone(), status })?;
     let url: hyper::Uri = format!("{}/v1/report", gateway.bundle.server).parse()?;

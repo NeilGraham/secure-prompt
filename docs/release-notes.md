@@ -1,13 +1,12 @@
 ## What is new
 
-- **Codex** can be used, next to Claude Code and opencode.
-- **All your chats in one list:** search and preview them, and go on with any of them, whichever tool it was made with.
-- **A clearer menu:** choices above, and one explanation below for the row you are on. It also shows the PC's processor and memory.
-- **Quantization and context** can be chosen where a PC offers them, with the speed and graphics memory that a longer context costs there.
-- **PCs without a gateway of their own** can be shared through a computer beside them.
-- `spr --help` lists every command.
+- **pi** can be used, next to Claude Code, opencode and Codex, with its chats in the same encrypted list.
+- **Loaded models** are marked in the menu, and have a part of their own in the bars for graphics memory and RAM. Several people can use one at the same time.
+- **Limits:** `spr limit 80`, or `?` in the menu, keeps part of every PC's memory free. The owner of a PC can set a limit there as well, which the PC itself enforces. Models that
+  would go over it are grey: they can be looked at and not started.
+- When no model was chosen yet, the menu proposes the first one that fits.
 
-**Update everything together:** the server, the model PCs and every computer with `spr`. Version 0.2.0 does not understand the new list of models.
+**Update everything together:** the server, the model PCs and every computer with `spr`. With an older server or model PC, the menu does not know what is loaded.
 
 ## Which file do I need?
 

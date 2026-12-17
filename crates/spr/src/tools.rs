@@ -1,4 +1,4 @@
-//! The agents themselves, Claude Code, opencode and Codex: spr keeps its own copies, apart
+//! The agents themselves, Claude Code, opencode, Codex and pi: spr keeps its own copies, apart
 //! from any the user has. They come only from where their makers publish them, over
 //! HTTPS, and must match the checksums published there.
 //!
@@ -20,9 +20,10 @@ pub enum Tool {
     Claude,
     Opencode,
     Codex,
+    Pi,
 }
 
-pub const ALL: [Tool; 3] = [Tool::Claude, Tool::Opencode, Tool::Codex];
+pub const ALL: [Tool; 4] = [Tool::Claude, Tool::Opencode, Tool::Codex, Tool::Pi];
 
 /// A version that can be downloaded.
 pub struct Release {
@@ -46,7 +47,7 @@ impl std::str::FromStr for Tool {
     fn from_str(s: &str) -> Result<Self> {
         ALL.into_iter()
             .find(|t| t.name() == s)
-            .with_context(|| format!("unknown tool {s:?} (claude, opencode or codex)"))
+            .with_context(|| format!("unknown tool {s:?} (claude, opencode, codex or pi)"))
     }
 }
 
@@ -56,6 +57,7 @@ impl Tool {
             Tool::Claude => "claude",
             Tool::Opencode => "opencode",
             Tool::Codex => "codex",
+            Tool::Pi => "pi",
         }
     }
 
@@ -64,6 +66,7 @@ impl Tool {
             Tool::Claude => "Claude Code",
             Tool::Opencode => "opencode",
             Tool::Codex => "Codex",
+            Tool::Pi => "pi",
         }
     }
 
@@ -72,6 +75,7 @@ impl Tool {
             Tool::Claude => "Anthropic",
             Tool::Opencode => "the opencode project",
             Tool::Codex => "OpenAI",
+            Tool::Pi => "Earendil Works",
         }
     }
 
@@ -81,6 +85,7 @@ impl Tool {
             Tool::Claude => "downloads.claude.ai",
             Tool::Opencode => "github.com/anomalyco/opencode",
             Tool::Codex => "github.com/openai/codex",
+            Tool::Pi => "github.com/earendil-works/pi",
         }
     }
 
@@ -134,6 +139,11 @@ impl Tool {
                 let file = format!("codex-{}.tar.gz", codex_platform());
                 self.on_github("openai/codex", "latest", "rust-v", &file).await
             }
+            Tool::Pi => {
+                let ending = if cfg!(windows) { "zip" } else { "tar.gz" };
+                let file = format!("pi-{}.{ending}", self.platform());
+                self.on_github("earendil-works/pi", "latest", "v", &file).await
+            }
         }
     }
 
@@ -161,10 +171,13 @@ impl Tool {
         let opencode = self == Tool::Opencode;
         let os = match std::env::consts::OS {
             "macos" => "darwin",
-            "windows" if !opencode => "win32",
+            "windows" if self == Tool::Claude => "win32",
             other => other,
         };
         let mut name = format!("{os}-{}", if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" });
+        if self == Tool::Pi {
+            return name; // there is one file for each system
+        }
         #[cfg(target_arch = "x86_64")]
         if opencode && !std::arch::is_x86_feature_detected!("avx2") {
             name += "-baseline";
@@ -294,7 +307,7 @@ impl Release {
         let program = to.join(self.tool.program());
         match self.tool {
             Tool::Claude => std::fs::rename(from, &program)?,
-            Tool::Opencode | Tool::Codex => {
+            Tool::Opencode | Tool::Codex | Tool::Pi => {
                 let mut tar = system("tar");
                 tar.arg("-xf").arg(from).arg("-C").arg(to).stdin(Stdio::null());
                 run(tar, "unpacking").await?;
@@ -303,6 +316,9 @@ impl Release {
         if self.tool == Tool::Codex {
             std::fs::rename(to.join(format!("codex-{}", codex_platform())), &program)?;
         }
+        if self.tool == Tool::Pi {
+            lift(&to.join("pi"), to)?;
+        }
         #[cfg(unix)]
         std::fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
         if self.tool == Tool::Opencode {
@@ -310,6 +326,21 @@ impl Release {
         }
         Ok(())
     }
+}
+
+/// Moves what is in a folder to the one above, where its own name may be in the way. For a pack
+/// that has everything in such a folder already, or not.
+fn lift(inner: &Path, to: &Path) -> Result<()> {
+    if !inner.is_dir() {
+        return Ok(());
+    }
+    let aside = to.join(".unpacked");
+    std::fs::rename(inner, &aside)?;
+    for entry in std::fs::read_dir(&aside)? {
+        let entry = entry?;
+        std::fs::rename(entry.path(), to.join(entry.file_name()))?;
+    }
+    Ok(std::fs::remove_dir(aside)?)
 }
 
 /// opencode downloads its search program on first use, which is impossible in the
@@ -359,6 +390,19 @@ pub async fn update() -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_can_have_the_name_of_its_folder() {
+        let dir = files::temp_dir(&std::env::temp_dir(), "spr-test-").unwrap();
+        files::create_dir(&dir.join("pi/docs")).unwrap();
+        std::fs::write(dir.join("pi/pi"), "program").unwrap();
+        lift(&dir.join("pi"), &dir).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("pi")).unwrap(), "program");
+        assert!(dir.join("docs").is_dir() && !dir.join(".unpacked").exists());
+        lift(&dir.join("pi"), &dir).unwrap(); // it is a file now, and stays
+        assert!(dir.join("pi").is_file());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn versions_are_only_versions() {

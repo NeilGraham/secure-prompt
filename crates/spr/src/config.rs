@@ -4,6 +4,7 @@ use anyhow::{Context, Result};
 use fleet_common::{
     api::{Invite, Speed},
     files,
+    room::Limits,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
@@ -68,6 +69,8 @@ pub struct Last {
     pub approval: String,
     /// How long a PC over SSH keeps the model loaded after the last session.
     pub keep_minutes: Option<u32>,
+    /// How much of a PC's memory the user wants in use at most. Its owner can have a limit, too.
+    pub limits: Limits,
 }
 
 /// A new session within this time starts at once.

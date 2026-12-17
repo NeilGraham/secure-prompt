@@ -7,6 +7,7 @@
 mod engine;
 mod gateway;
 mod isolate;
+mod loads;
 mod log;
 mod owner;
 mod remote;
@@ -18,6 +19,7 @@ use fleet_common::{
     VERSION,
     api::Bundle,
     http::{self, Listener},
+    room::Limits,
     tls,
 };
 use gateway::Gateway;
@@ -45,6 +47,9 @@ pub struct Config {
     start_on_boot: bool,
     #[serde(default = "two")]
     max_concurrent_per_user: usize,
+    /// How much of the PC's memory may be in use when a model is loaded. Without it, no limit.
+    #[serde(default)]
+    limits: Limits,
 }
 
 fn two() -> usize {
@@ -73,6 +78,7 @@ async fn run() -> Result<()> {
     ensure!(args.finish().is_empty(), "usage: fleet-node [--config node.json]");
     let read = |p: &PathBuf| std::fs::read_to_string(p).with_context(|| p.display().to_string());
     let config: Config = serde_json::from_str(&read(&path)?).with_context(|| path.display().to_string())?;
+    ensure!(config.limits.valid(), "limits are percentages from 1 to 100");
     if let Some(file) = &config.log {
         log::to_file(file)?;
     }

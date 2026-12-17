@@ -6,6 +6,7 @@ use fleet_common::{
     http::{self, Client},
 };
 use serde::Deserialize;
+use serde_json::Value;
 use std::{
     path::PathBuf,
     process::Stdio,
@@ -36,6 +37,13 @@ pub struct Config {
     log: Option<PathBuf>,
     pub models: Vec<Model>,
     pub context: u64,
+    /// How many models the engine keeps loaded at the same time, as in its own settings.
+    #[serde(default = "one")]
+    pub max_loaded_models: usize,
+}
+
+fn one() -> usize {
+    1
 }
 
 /// How long a request waits for the model to load.
@@ -115,6 +123,22 @@ impl Engine {
             Some(ok && says_ready(self.config.kind, &body))
         };
         timeout(Duration::from_secs(3), check).await.ok().flatten().unwrap_or(false)
+    }
+
+    /// The models in its memory now. It only asks: nothing is started or loaded by this.
+    pub async fn loaded(&self, api_key: &str) -> Vec<String> {
+        if self.state() != State::Ready {
+            return vec![];
+        }
+        let ask = async {
+            let req = http::hyper::Request::get(format!("{}/v1/models", self.config.url))
+                .header("authorization", format!("Bearer {api_key}"))
+                .body(http::full(""))
+                .ok()?;
+            http::read(Client::plain().send(req).await.ok()?.into_body(), 4 << 20).await.ok()
+        };
+        let answer = timeout(Duration::from_secs(3), ask).await.ok().flatten().unwrap_or_default();
+        says_loaded(&answer, &self.config.models)
     }
 
     /// Starts the engine unless it is running.
@@ -215,6 +239,19 @@ fn says_ready(kind: Kind, body: &[u8]) -> bool {
         Kind::Basalt => r#""loaded":true"#,
         Kind::LlamaCpp => r#""status":"ok""#,
     })
+}
+
+/// Reads the list of models. An engine with several says of each whether it is loaded, in an
+/// object (Basalt 0.8, llama.cpp) or only in a word. One that has only one model says nothing about it.
+fn says_loaded(list: &[u8], offered: &[Model]) -> Vec<String> {
+    let list: Value = serde_json::from_slice(list).unwrap_or_default();
+    let rows = list["data"].as_array().map_or(&[][..], |rows| rows);
+    let status = |row: &Value| row["status"].as_str().or(row["status"]["value"].as_str()).map(String::from);
+    if let ([only], true) = (offered, rows.iter().all(|r| status(r).is_none())) {
+        return vec![only.name.clone()];
+    }
+    let loaded = |m: &&Model| rows.iter().any(|r| r["id"] == m.name.as_str() && status(r).as_deref() == Some("loaded"));
+    offered.iter().filter(loaded).map(|m| m.name.clone()).collect()
 }
 
 /// Writes the engine's output to disk only while it loads. Once it serves requests
@@ -328,6 +365,20 @@ mod tests {
         assert!(!says_ready(Kind::Basalt, br#"{"status": "ok", "loaded": false}"#));
     }
 
+    #[test]
+    fn which_models_are_loaded() {
+        let offered = ["a", "b"].map(|name| Model { name: name.into(), ..Model::default() });
+        let word = br#"{"data": [{"id": "a", "status": "unloaded"}, {"id": "b", "status": "loaded"}]}"#;
+        assert_eq!(says_loaded(word, &offered), ["b"]);
+        let basalt = br#"{"data": [{"id": "a", "status": {"value": "unloaded"}, "asleep": false}, {"id": "b", "status": {"value": "loaded"}, "asleep": false}]}"#;
+        assert_eq!(says_loaded(basalt, &offered), ["b"]);
+        let llama = br#"{"data": [{"id": "a", "status": {"value": "loaded"}}, {"id": "b", "status": {"value": "loading"}}, {"id": "other", "status": {"value": "loaded"}}]}"#;
+        assert_eq!(says_loaded(llama, &offered), ["a"]);
+        assert_eq!(says_loaded(br#"{"data": [{"id": "C:\\a.gguf"}]}"#, &offered[..1]), ["a"], "it has only this one");
+        let starting = br#"{"data": [{"id": "a", "status": "loading"}]}"#;
+        assert!(says_loaded(starting, &offered[..1]).is_empty() && says_loaded(b"", &offered).is_empty());
+    }
+
     fn engine(script: &str) -> Engine {
         Engine::new(Config {
             kind: Kind::LlamaCpp,
@@ -340,6 +391,7 @@ mod tests {
             log: None,
             models: vec![],
             context: 0,
+            max_loaded_models: 1,
         })
     }
 

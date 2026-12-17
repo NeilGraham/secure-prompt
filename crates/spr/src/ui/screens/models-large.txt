@@ -8,4 +8,6 @@
   ❯   deepseek       260 GB    27 tok/s
     ✓ new             12 GB           ?
 
+  Memory  not known yet
+
   Enter to choose · ↑↓ to move · Esc to go back

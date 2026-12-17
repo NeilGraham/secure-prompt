@@ -1,4 +1,4 @@
-//! How Claude Code, opencode and Codex are told to use the model, in each mode.
+//! How Claude Code, opencode, Codex and pi are told to use the model, in each mode.
 
 use crate::{config, run::Mode, tools::Tool};
 use anyhow::{Context, Result};
@@ -52,6 +52,8 @@ impl Approval {
             (Tool::Codex, Mode::Sandbox { .. }) => &[Self::Bypass],
             (Tool::Codex, Mode::Open { my_settings: true }) => &[Self::Own, Self::Manual, Self::Edits, Self::Bypass],
             (Tool::Codex, _) => &[Self::Manual, Self::Edits, Self::Bypass],
+            // It has no way to ask.
+            (Tool::Pi, _) => &[Self::Bypass],
         }
     }
 
@@ -59,7 +61,7 @@ impl Approval {
     /// it works by itself there; without one it asks.
     pub fn usual(tool: Tool, mode: Mode) -> Approval {
         match (tool, mode) {
-            (_, Mode::Sandbox { .. }) => Self::Bypass,
+            (_, Mode::Sandbox { .. }) | (Tool::Pi, _) => Self::Bypass,
             (_, Mode::Open { my_settings: true }) => Self::Own,
             (_, Mode::Open { my_settings: false }) => Self::Manual,
         }
@@ -129,7 +131,7 @@ impl Chat {
             (Self::Last, Tool::Codex) => vec!["resume", "--last"],
             (Self::Last, _) => vec!["--continue"],
             (Self::One(id), Tool::Claude) => vec!["--resume", id],
-            (Self::One(id), Tool::Opencode) => vec!["--session", id],
+            (Self::One(id), Tool::Opencode | Tool::Pi) => vec!["--session", id],
             (Self::One(id), Tool::Codex) => vec!["resume", id],
         };
         args.into_iter().map(Into::into).collect()
@@ -155,8 +157,8 @@ fn env_without(drop: impl Fn(&str) -> bool) -> Env {
 /// The user's environment minus anything that could route traffic elsewhere, carry
 /// real cloud credentials, or change what the agent does.
 pub fn clean_env() -> Env {
-    const PREFIXES: [&str; 9] =
-        ["ANTHROPIC_", "OPENAI_", "CODEX_", "CLAUDE", "OPENCODE", "AWS_", "GOOGLE_", "AZURE_", "GEMINI_"];
+    const PREFIXES: [&str; 10] =
+        ["ANTHROPIC_", "OPENAI_", "CODEX_", "CLAUDE", "OPENCODE", "PI_", "AWS_", "GOOGLE_", "AZURE_", "GEMINI_"];
     const NAMES: [&str; 8] = [
         "GH_TOKEN",
         "GITHUB_TOKEN",
@@ -234,7 +236,7 @@ fn codex_settings(m: &Model, approval: Approval) -> Vec<(String, Value)> {
         ("model_context_window", json!(m.context)),
         ("model_providers.home.name", json!("Secure Prompt")),
         ("model_providers.home.base_url", json!(format!("{}/v1", m.url))),
-        ("model_providers.home.env_key", json!(CODEX_KEY)),
+        ("model_providers.home.env_key", json!(KEY)),
         ("model_providers.home.wire_api", json!("responses")),
         ("web_search", json!("disabled")), // runs on OpenAI's servers
         ("check_for_update_on_startup", json!(false)),
@@ -273,7 +275,7 @@ fn codex_settings(m: &Model, approval: Approval) -> Vec<(String, Value)> {
 }
 
 /// The variable with the key for our proxy.
-const CODEX_KEY: &str = "SPR_KEY";
+const KEY: &str = "SPR_KEY";
 
 /// What Codex knows about its own models it has to be told about ours.
 fn codex_model(m: &Model) -> Value {
@@ -312,12 +314,76 @@ fn codex_folder(dir: &Path, m: &Model, mut settings: Vec<(String, Value)>, keep:
     settings.push(("model_catalog_json".into(), json!(catalog)));
     let lines = settings.iter().map(|(name, value)| format!("{name} = {value}\n")).collect::<String>();
     files::write(&dir.join("config.toml"), (lines + keep).as_bytes())?;
-    Ok(vec![pair("CODEX_HOME", dir), pair(CODEX_KEY, &m.key)])
+    Ok(vec![pair("CODEX_HOME", dir), pair(KEY, &m.key)])
 }
 
 fn codex_search(address: &str) -> Result<[(String, Value); 2]> {
     let (command, args) = search_tool(address)?;
     Ok([("mcp_servers.web.command".into(), json!(command)), ("mcp_servers.web.args".into(), json!(args))])
+}
+
+/// Our model, as pi wants a provider described. It finds the key in the environment.
+fn pi_provider(m: &Model) -> Value {
+    json!({
+        "name": "Secure Prompt",
+        "baseUrl": format!("{}/v1", m.url),
+        "api": "openai-completions",
+        "apiKey": format!("${KEY}"),
+        "compat": {
+            "supportsDeveloperRole": false, "supportsStore": false, "maxTokensField": "max_tokens",
+            "sendSessionAffinityHeaders": true, // names the conversation, as the others do
+        },
+        "models": [{
+            "id": m.name, "name": m.name, "reasoning": true, "input": ["text"],
+            "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
+            "contextWindow": m.context, "maxTokens": 32768,
+        }],
+    })
+}
+
+fn pi_search(address: &str) -> Result<Value> {
+    let (command, args) = search_tool(address)?;
+    Ok(json!({"command": command, "args": args, "description": "Searches the web"}))
+}
+
+/// The model by its exact name, also in a chat that was begun with another one.
+fn pi_args(m: &Model) -> Vec<String> {
+    ["--provider", "home", "--model", &m.name].map(Into::into).into()
+}
+
+/// Puts pi's settings into a folder of its own, and keeps it from calling its makers.
+fn pi_folder(dir: &Path, m: &Model, search: Option<&str>) -> Result<Env> {
+    write_json(&dir.join("models.json"), &json!({"providers": {"home": pi_provider(m)}}))?;
+    let servers = search.map(pi_search).transpose()?.map_or(json!({}), |web| json!({"web": web}));
+    write_json(&dir.join("mcp.json"), &json!({"mcpServers": servers}))?;
+    // The user may have changed the others.
+    let path = dir.join("settings.json");
+    let mut settings: Value =
+        std::fs::read(&path).ok().and_then(|s| serde_json::from_slice(&s).ok()).unwrap_or_default();
+    if !settings.is_object() {
+        settings = json!({});
+    }
+    for (name, value) in [("defaultProvider", "home"), ("defaultModel", &m.name[..])] {
+        settings[name] = value.into();
+    }
+    settings["enableAnalytics"] = false.into();
+    write_json(&path, &settings)?;
+    Ok(vec![
+        pair("PI_CODING_AGENT_DIR", dir),
+        // Not where a project's settings want them: they would not be kept, or not encrypted.
+        pair("PI_CODING_AGENT_SESSION_DIR", dir.join("sessions")),
+        pair("PI_OFFLINE", "1"),
+        pair(KEY, &m.key),
+    ])
+}
+
+/// For pi with the user's own settings: a small extension that adds our model for this time.
+fn pi_extension(m: &Model, search: Option<&str>) -> Result<String> {
+    let web = match search {
+        Some(address) => format!("  pi.registerMcpServer(\"web\", {});\n", pi_search(address)?),
+        None => String::new(),
+    };
+    Ok(format!("export default (pi) => {{\n  pi.registerProvider(\"home\", {});\n{web}}};\n", pi_provider(m)))
 }
 
 /// Keeps all of opencode's own files under one folder.
@@ -552,13 +618,22 @@ pub fn secure(
             env.extend(codex_folder(&dir, m, settings, "")?);
             files::write(&dir.join("AGENTS.md"), around.told().as_bytes())?;
         }
+        Tool::Pi => {
+            env.extend(pi_folder(&data.join("pi"), m, around.search.as_deref())?);
+            args = pi_args(m);
+            args.push("--approve".into()); // trusts the project's settings, as with the others
+            args.extend(["--append-system-prompt".into(), around.told()]);
+            if around.read_only {
+                args.extend(["--exclude-tools", "edit,write"].map(String::from));
+            }
+        }
     }
     Ok(Start { env, args })
 }
 
 /// Whether something in the session's folder is worth keeping.
 pub fn kept(path: &Path) -> bool {
-    const NOT: [&str; 5] = ["tmp", "cache", "codex/.tmp", "codex/tmp", "codex/shell_snapshots"];
+    const NOT: [&str; 6] = ["tmp", "cache", "codex/.tmp", "codex/tmp", "codex/shell_snapshots", "pi/bin"];
     // Codex notes there where its chats are, and the next session has another folder. It
     // makes them again from the chats.
     let noted = ["codex/state_", "codex/logs_"];
@@ -577,6 +652,7 @@ pub fn open(tool: Tool, m: &Model, my_settings: bool, approval: Approval, search
                 && (n == "CLAUDE_CONFIG_DIR"
                     || n == "CODEX_HOME"
                     || n.starts_with("OPENCODE")
+                    || n.starts_with("PI_")
                     || n.starts_with("XDG_")))
     });
     // A proxy for the internet must not get the requests to ours.
@@ -622,12 +698,24 @@ pub fn open(tool: Tool, m: &Model, my_settings: bool, approval: Approval, search
             }
             if my_settings {
                 // Given for this time only, on top of the user's own.
-                env.push(pair(CODEX_KEY, &m.key));
+                env.push(pair(KEY, &m.key));
                 args.extend(settings.iter().flat_map(|(name, value)| ["-c".into(), format!("{name}={value}")]));
             } else {
                 files::create_dir(&dir)?;
                 let before = std::fs::read_to_string(dir.join("config.toml")).unwrap_or_default();
                 env.extend(codex_folder(&dir, m, settings, &trusted_folders(&before))?);
+            }
+        }
+        Tool::Pi => {
+            args = pi_args(m);
+            if my_settings {
+                let extension = config::data_dir().join("open/pi-own/secure-prompt.js");
+                files::create_dir(extension.parent().context("folder")?)?;
+                files::write(&extension, pi_extension(m, search)?.as_bytes())?;
+                args.extend(["--extension".into(), extension.to_string_lossy().into_owned()]);
+                env.push(pair(KEY, &m.key));
+            } else {
+                env.extend(pi_folder(&dir, m, search)?);
             }
         }
     }
@@ -649,6 +737,10 @@ mod tests {
         let one = Chat::one("ses_1-a").unwrap();
         assert_eq!(one.args(Tool::Opencode), ["--session", "ses_1-a"]);
         assert_eq!(one.args(Tool::Codex), ["resume", "ses_1-a"]);
+        assert_eq!(
+            (one.args(Tool::Pi), Chat::Last.args(Tool::Pi)),
+            (vec!["--session".to_string(), "ses_1-a".into()], vec!["--continue".to_string()])
+        );
         assert_eq!(Chat::Last.args(Tool::Claude), ["--continue"]);
         assert!(Chat::New.args(Tool::Claude).is_empty());
     }
@@ -705,6 +797,28 @@ mod tests {
             assert!(config.contains(line), "{line} {config}");
         }
         assert!(std::fs::read_to_string(dir.join("codex/AGENTS.md")).unwrap().contains("public websites"));
+
+        around.read_only = true;
+        files::create_dir(&dir.join("pi")).unwrap();
+        std::fs::write(dir.join("pi/settings.json"), r#"{"theme": "light", "defaultModel": "old"}"#).unwrap();
+        let start = secure(Tool::Pi, &m, Approval::Bypass, &around, "/p".as_ref(), &dir).unwrap();
+        let get = |name: &str| start.env.iter().rev().find(|(n, _)| n == name).map(|(_, v)| v.to_str().unwrap());
+        assert_eq!((get("SPR_KEY"), get("PI_OFFLINE")), (Some("k"), Some("1")));
+        assert_eq!(get("PI_CODING_AGENT_DIR"), dir.join("pi").to_str());
+        assert_eq!(start.args[..5], ["--provider", "home", "--model", "qwen4", "--approve"]);
+        assert_eq!(start.args[start.args.len() - 2..], ["--exclude-tools", "edit,write"]);
+        assert!(start.args.iter().any(|a| a.contains("public websites") && a.contains("**Read-only:**")));
+        let read = |name: &str| -> Value {
+            serde_json::from_slice(&std::fs::read(dir.join("pi").join(name)).unwrap()).unwrap()
+        };
+        let home = &read("models.json")["providers"]["home"];
+        assert_eq!((&home["baseUrl"], &home["apiKey"]), (&json!("http://127.0.0.1:1/v1"), &json!("$SPR_KEY")));
+        assert_eq!(home["models"][0]["contextWindow"], 4096);
+        assert!(read("mcp.json")["mcpServers"]["web"]["command"].is_string());
+        assert_eq!(
+            (&read("settings.json")["theme"], &read("settings.json")["defaultModel"]),
+            (&json!("light"), &json!("qwen4"))
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

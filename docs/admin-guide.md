@@ -33,8 +33,9 @@ fleet-admin node add gaming-pc --address 100.64.0.21:8443 --mac 02:00:00:00:00:0
 - **Wake-on-LAN:** turn it on in the BIOS and for the network card, and turn off Fast Startup on Windows.
 
 **Several models on one PC:** list them in the engine's own config and, with the same names, under `models` in `node.json`; the first is the
-usual one. People choose in the menu or with `--model`. The engine loads one at a time and switches when asked for another, which takes as long as
-loading it. For llama.cpp that takes its router: see `examples/llama-models.ini`.
+usual one. People choose in the menu or with `--model`. Usually the engine loads one at a time and switches when asked for another, which takes as long as
+loading it. If it keeps several loaded (llama.cpp's `--models-max`; Basalt's `max-loaded-models`, only for models on different cards), say how many in
+`max_loaded_models` under `engine`, so that the menu counts right. For llama.cpp that takes its router: see `examples/llama-models.ini`.
 
 What each entry can have, all but the name optional:
 
@@ -44,10 +45,15 @@ What each entry can have, all but the name optional:
 | `title`, `maker`, `parameters`, `about` | For people, such as "Qwen4 35B A3B", "Alibaba", "35B (3B active)", and what it is good at |
 | `family`, `quant` | Entries with the same `family` are shown as one model. With different `quant`s, people can choose the quantization |
 | `context` | The longest context of this entry; without it, `context` of the engine counts. With entries of the same `quant` for different lengths, `spr` takes the shortest that is long enough for what was chosen |
+| `vram_mib`, `ram_mib` | What it takes of the graphics memory and of the RAM once it is loaded, for the bars in the menu and for limits. Without them, the gateway measures it when the model is first loaded after a start of the gateway |
 | `size_gb`, `tok_s` | To compare; `spr bench NAME` measures the speed |
 | `speeds` | What a longer context costs. `spr bench NAME --contexts` measures it and prints this line. The menu estimates the lengths in between, and recommends the longest one that still has half of the best speed |
 
 Users see whether someone is signed in at the PC with the screen unlocked; `"show_presence": false` under `owner` turns that off.
+
+**A limit:** `"limits": {"vram_pct": 80, "ram_pct": 80}` in `node.json` refuses to load a model that would bring the PC's graphics memory or RAM above that part, counting all that
+is in use there. Leave one out, or both, for no limit. People see such a model in grey. Using a model that is loaded already is never refused. The limit decides
+only what is loaded: an engine that fills the memory it finds, as Basalt does, needs its own settings as well (`vram-reserve-mib`, `ram-reserve-mib`).
 
 The engine starts on the first request, stops after `idle_stop_minutes` without one (30 in the examples; 0 is never), and steps aside when the PC's owner needs the graphics card: either
 automatically, or while the `flag_file` from the config exists (if it is a folder: while there is any file in it). On Linux,

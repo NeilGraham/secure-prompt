@@ -1,6 +1,6 @@
 # Using Secure Prompt
 
-You run Claude Code, opencode or Codex on **your own computer, in your own project folder**. The AI model runs on the PC of the person who
+You run Claude Code, opencode, Codex or pi on **your own computer, in your own project folder**. The AI model runs on the PC of the person who
 invited you. Your prompts go only there, through an encrypted connection.
 
 ## Start
@@ -64,6 +64,14 @@ Left and right change the PC; what is known about it is shown below. `Model` wor
   of that is full, how long reading it again would take, and how much graphics memory it needs. "About" marks an estimate between two
   measured lengths. spr starts with the longest one that is recommended. When a chat gets longer, the tool sums up its older part.
 
+**Loaded models** have a dot (`●`). They answer at once, and several people can use one at the same time; when more ask than it can answer together,
+the others wait a moment. In the bars for graphics memory and RAM, the thick part is what the loaded models take and the thin part is everything else.
+Choosing another model loads it beside the first or in its place, as the PC is set up; `Memory` below the model says which.
+
+**A limit** keeps part of a PC free for other things. Press `?` to set yours, for graphics memory and for RAM, or use `spr limit 80`. It counts everything
+in use there, not only models. The owner can set one, too, and the stricter one counts. Models that would go over it are grey with a cross (`×`): you can look
+at them and see what is missing, and not start them. A model that is loaded already can always be used, because that takes nothing more.
+
 ![What a longer context costs](images/context.png)
 
 ![Comparing models](images/models.png)
@@ -71,15 +79,16 @@ Left and right change the PC; what is known about it is shown below. `Model` wor
 ### How much it asks
 `Approval` in the menu, or `--approve`, sets what the agent may do without asking:
 
-| | Claude Code | opencode | Codex |
-|---|---|---|---|
-| `manual` | Asks before each change and command | The same | The same, but only without the sandbox |
-| `edits` | Changes files by itself, asks before most commands | - | Changes files in the folder, asks for anything beyond it; only without the sandbox |
-| `plan` | Only makes a plan, until you agree | - | - |
-| `auto` | Works by itself; the model checks risky steps first, which takes a few seconds each | - | - |
-| `bypass` | Never asks | Never asks | Never asks |
+| | Claude Code | opencode | Codex | pi |
+|---|---|---|---|---|
+| `manual` | Asks before each change and command | The same | The same, but only without the sandbox | - |
+| `edits` | Changes files by itself, asks before most commands | - | Changes files in the folder, asks for anything beyond it; only without the sandbox | - |
+| `plan` | Only makes a plan, until you agree | - | - | - |
+| `auto` | Works by itself; the model checks risky steps first, which takes a few seconds each | - | - | - |
+| `bypass` | Never asks | Never asks | Never asks | Never asks |
 
-Codex asks only when its own sandbox stops it, and that one does not work inside spr's.
+Codex asks only when its own sandbox stops it, and that one does not work inside spr's. pi has no way to ask at all, so without the sandbox it can
+change or delete any of your files at once.
 
 In the sandbox `bypass` is usual, because little can go wrong. Without it, each start begins with `manual`, or follows your own settings with
 `--my-settings`. In `auto` the same model that does the work also does the checking, so it is a help, not a guarantee. Claude Code has announced
@@ -100,7 +109,7 @@ are listed while `Settings` is on `My own` (not opencode's).
 ## Plain commands
 Everything in the menu also works without it:
 ```
-spr run claude                     # or opencode, or codex
+spr run claude                     # or opencode, codex or pi
 spr run claude --continue          # the last chat in this folder
 spr run claude --pc gaming-pc ~/code/website
 spr run claude --model NAME        # if the PC offers several, as `spr status` shows
@@ -117,6 +126,7 @@ spr status                         # your PCs
 spr wake gaming-pc
 spr bench gaming-pc                # measure how fast its models write; the menu shows it
 spr bench gaming-pc --contexts     # and what longer contexts cost there (takes a while)
+spr limit 80                       # at most 80% of a PC's memory in use; also --vram 80, --ram off, off
 spr keep 15                        # PCs over SSH keep the model loaded this many minutes after you stop
 spr update                         # newer versions of the tools
 spr doctor                         # check and repair the sandbox

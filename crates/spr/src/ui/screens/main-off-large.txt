@@ -3,7 +3,7 @@
 
   ❯ PC          ● gaming-pc    ○ office-pc    ■ studio  ✓ · attic    × old-laptop
 
-    Tool      ✓ Claude Code    opencode    Codex
+    Tool      ✓ Claude Code    opencode    Codex    pi
     Folder      /home/alice/code/website
 
     Sandbox   ✓ On    Off

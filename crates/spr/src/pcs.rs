@@ -10,8 +10,9 @@ use crate::{
 };
 use anyhow::{Context, Result, bail};
 use fleet_common::{
-    api::{self, Machine, Model},
+    api::{self, Loaded, Machine, Model},
     printable,
+    room::{Limits, Memory, Over, Room},
 };
 use std::{sync::Arc, time::Duration};
 
@@ -69,6 +70,12 @@ pub struct Pc {
     pub context: u64,
     pub card: Option<Card>,
     pub machine: Option<Machine>,
+    /// The models in its memory, the one used last at the end.
+    pub loaded: Vec<Loaded>,
+    /// How many it keeps loaded at the same time.
+    pub together: usize,
+    /// What its owner allows.
+    pub limits: Limits,
 }
 
 /// A processor's name without what is the same in all of them.
@@ -83,15 +90,18 @@ pub fn processor(name: &str) -> String {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Card {
     pub name: String,
-    pub used_gb: i64,
-    pub total_gb: i64,
+    pub memory: Memory,
+}
+
+/// Whole gigabytes.
+pub fn gb(mib: i64) -> i64 {
+    (mib + 512) / 1024
 }
 
 impl Card {
     pub fn new(name: &str, used_mib: i64, total_mib: i64) -> Self {
-        let gb = |mib: i64| (mib + 512) / 1024;
         let name = printable(name.trim_start_matches("NVIDIA ").trim_start_matches("GeForce "));
-        Self { name, used_gb: gb(used_mib), total_gb: gb(total_mib) }
+        Self { name, memory: Memory { used_mib, total_mib } }
     }
 }
 
@@ -110,7 +120,10 @@ impl Pc {
             None => State::Unreachable,
         };
         let (mut models, mut context, mut card, mut machine, mut person) = (vec![], 0, None, None, false);
+        let (mut loaded, mut together, mut limits) = (vec![], 1, Limits::default());
         if let Some(s) = n.status {
+            (loaded, together, limits) = (s.loaded, s.together.max(1), s.limits);
+            loaded.retain(|l| plain_model(&l.name));
             card = s.gpus.first().map(|g| Card::new(&g.name, g.used_mib, g.total_mib));
             machine = s.machine;
             (models, context, person) = (known(s.models), s.context, s.person);
@@ -119,7 +132,45 @@ impl Pc {
         let node = printable(&n.name);
         let name = if several { format!("{node}@{}", server.login.name) } else { node };
         let way = Way::Gateway { url: n.url, server: server.clone(), node: n.name };
-        Pc { name, way, state, models, person, context, card, machine }
+        Pc { name, way, state, models, person, context, card, machine, loaded, together, limits }
+    }
+
+    fn room(&self) -> Room<'_> {
+        let ram = self.machine.as_ref().map(|m| Memory { used_mib: m.ram_used_mib, total_mib: m.ram_mib });
+        Room { vram: self.card.as_ref().map(|c| c.memory), ram, loaded: &self.loaded, together: self.together }
+    }
+
+    /// Why a model cannot be loaded there now, within the owner's limits and the user's. One that is
+    /// loaded already can always be used, also while others use it.
+    pub fn over(&self, model: &Model, own: Limits) -> Option<Over> {
+        self.room().check(model, self.limits.and(own)).err()
+    }
+
+    pub fn is_loaded(&self, model: &Model) -> Option<&Loaded> {
+        self.loaded.iter().find(|l| l.name == model.name)
+    }
+
+    /// The models that have to go when this one is loaded.
+    pub fn replaced(&self, model: &Model) -> &[Loaded] {
+        self.room().replaced(&model.name)
+    }
+
+    /// The length of context to propose: what is recommended or, if its entry does not fit now,
+    /// the longest before it that does.
+    pub fn usual_context(&self, forms: &[&Model], own: Limits) -> u64 {
+        let most = models::recommended(forms);
+        let fits = |c: &u64| models::form_for(forms, *c).is_some_and(|m| self.over(m, own).is_none());
+        models::contexts(forms).into_iter().filter(|c| *c <= most).rfind(fits).unwrap_or(most)
+    }
+
+    /// The model to propose: the first one that fits now.
+    pub fn usual_model(&self, own: Limits) -> Option<&Model> {
+        let fits = |kind: &&Model| {
+            let forms = models::forms(&self.models, kind);
+            let form = models::form_for(&forms, self.usual_context(&forms, own));
+            form.is_some_and(|m| self.over(m, own).is_none())
+        };
+        models::kinds(&self.models).into_iter().find(fits).or(self.models.first())
     }
 
     /// The state, and for a PC that can be used, whether someone is at it.
@@ -131,14 +182,17 @@ impl Pc {
     }
 
     pub fn line(&self) -> String {
-        let card = self.card.as_ref().map(|c| format!("{}, {} of {} GB used", c.name, c.used_gb, c.total_gb));
-        let gb = |mib: i64| (mib + 512) / 1024;
+        let card = self
+            .card
+            .as_ref()
+            .map(|c| format!("{}, {} of {} GB used", c.name, gb(c.memory.used_mib), gb(c.memory.total_mib)));
         let machine = self
             .machine
             .as_ref()
             .map(|m| format!("{}, {} of {} GB RAM used", processor(&m.cpu), gb(m.ram_used_mib), gb(m.ram_mib)));
+        let loaded = self.loaded.iter().map(|l| format!("{} is loaded", l.name));
         let detail: Vec<String> =
-            models::kinds(&self.models).into_iter().map(about).chain(card).chain(machine).collect();
+            models::kinds(&self.models).into_iter().map(about).chain(card).chain(machine).chain(loaded).collect();
         format!("{:<14} {:<21} {}", self.name, self.words(), detail.join(" · ")).trim_end().into()
     }
 }
@@ -211,9 +265,9 @@ pub async fn list(servers: &[Arc<Server>], direct: &Direct, ssh: &Ssh) -> (Vec<P
 /// The best PC to use now: one nobody is at, then one that is ready, then the one with
 /// the most free memory.
 fn best(pcs: &[Pc]) -> Option<&Pc> {
-    pcs.iter()
-        .filter(|p| p.state.usable())
-        .max_by_key(|p| (!p.person, p.state == State::Ready, p.card.as_ref().map_or(0, |c| c.total_gb - c.used_gb)))
+    pcs.iter().filter(|p| p.state.usable()).max_by_key(|p| {
+        (!p.person, p.state == State::Ready, p.card.as_ref().map_or(0, |c| c.memory.total_mib - c.memory.used_mib))
+    })
 }
 
 /// Turns a PC on if it is off, and waits until it can be used.
@@ -291,7 +345,7 @@ pub mod tests {
 
     pub fn pc(name: &str, state: State, used_gb: i64) -> Pc {
         let on = state.usable() || state == State::InUse;
-        let card = on.then(|| Card { name: "RTX 4090".into(), used_gb, total_gb: 24 });
+        let card = on.then(|| Card::new("RTX 4090", used_gb * 1024, 24 * 1024));
         let way = Way::Gateway { url: "https://192.0.2.1:8443".into(), server: server(), node: name.into() };
         Pc {
             name: name.into(),
@@ -308,7 +362,37 @@ pub mod tests {
                 ram_mib: 130_000,
                 ram_used_mib: 40_000,
             }),
+            loaded: vec![],
+            together: 1,
+            limits: Limits::default(),
         }
+    }
+
+    #[test]
+    fn proposes_what_fits() {
+        let takes = |name: &str, gb: i64, context| Model {
+            family: name[..1].into(),
+            vram_mib: gb * 1024,
+            context: context * models::K,
+            ..model(name)
+        };
+        let mut a = pc("a", State::On, 4);
+        a.models = vec![takes("b-long", 19, 256), takes("b-short", 14, 64), takes("c", 8, 64)];
+        let own = |pct| Limits { vram_pct: pct, ram_pct: None };
+        let name = |a: &Pc, pct| a.usual_model(own(pct)).unwrap().name.clone();
+        let forms = models::forms(&a.models, &a.models[0]);
+        assert_eq!(a.usual_context(&forms, own(None)), 256 * models::K);
+        assert_eq!(a.usual_context(&forms, own(Some(80))), 64 * models::K, "the shorter one takes less");
+        assert_eq!(
+            (name(&a, None), name(&a, Some(80)), name(&a, Some(60))),
+            ("b-long".into(), "b-long".into(), "c".into())
+        );
+        assert_eq!(name(&a, Some(10)), "b-long", "nothing fits, so the usual one is shown");
+        // The owner's limit counts as well, and what is loaded can be shared.
+        a.limits = own(Some(60));
+        assert!(a.over(&a.models[0], own(None)).is_some());
+        a.loaded = vec![Loaded { name: "b-long".into(), ..Loaded::default() }];
+        assert!(a.over(&a.models[0], own(None)).is_none());
     }
 
     #[test]

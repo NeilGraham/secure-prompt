@@ -67,7 +67,8 @@ pub fn find(vault: &Vault, own: bool) -> Result<Vec<Found>> {
         let inner = if tool == Tool::Opencode { "" } else { tool.name() };
         look_in(tool, Place::Separate, &agent::open_dir(tool), Path::new(inner), &mut all);
         if own {
-            look_in(tool, Place::Own, &config::home().join(format!(".{}", tool.name())), Path::new(inner), &mut all);
+            let theirs = if tool == Tool::Pi { ".pi/agent".into() } else { format!(".{}", tool.name()) };
+            look_in(tool, Place::Own, &config::home().join(theirs), Path::new(inner), &mut all);
         }
     }
     for dir in [agent::open_dir(Tool::Codex), config::home().join(".codex")] {
@@ -98,6 +99,7 @@ fn is_chat(tool: Tool, path: &Path) -> bool {
         // Deeper ones are of the agents that it started.
         (Tool::Claude, ["claude", "projects", _, name]) => name.ends_with(".jsonl") && !name.starts_with("agent-"),
         (Tool::Codex, ["codex", "sessions", .., name]) => name.starts_with("rollout-") && name.ends_with(".jsonl"),
+        (Tool::Pi, ["pi", "sessions", .., name]) => name.ends_with(".jsonl"),
         (Tool::Opencode, [name]) => *name == OPENCODE_LIST,
         _ => false,
     }
@@ -144,6 +146,7 @@ fn read(tool: Tool, place: Place, when: i64, bytes: u64, data: &[u8], all: &mut 
     let mut c = Reader::default();
     match tool {
         Tool::Codex => lines.for_each(|l| c.codex(&l)),
+        Tool::Pi => lines.for_each(|l| c.pi(&l)),
         _ => lines.for_each(|l| c.claude(&l)),
     }
     if c.helper || c.first.is_empty() {
@@ -225,6 +228,24 @@ impl Reader {
             Some("response_item") if about["type"] == "message" => {
                 if let Some(who @ ("user" | "assistant")) = about["role"].as_str() {
                     texts(&about["content"], |t| self.said(who == "user", t));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Reader {
+    fn pi(&mut self, line: &Value) {
+        let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+        match line["type"].as_str() {
+            Some("session") if self.id.is_empty() => {
+                (self.id, self.folder) = (text(&line["id"]), text(&line["cwd"]));
+            }
+            Some("session_info") => self.title = text(&line["name"]),
+            Some("message") => {
+                if let Some(who @ ("user" | "assistant")) = line["message"]["role"].as_str() {
+                    texts(&line["message"]["content"], |t| self.said(who == "user", t));
                 }
             }
             _ => {}
@@ -346,6 +367,26 @@ mod tests {
     }
 
     #[test]
+    fn pi() {
+        let say = |who: &str, text: &str| json!({"type": "message", "id": "a1", "message": {"role": who, "content": [{"type": "text", "text": text}]}});
+        let mut chat = vec![
+            json!({"type": "session", "version": 3, "id": "01a2-b", "cwd": "/code/y"}),
+            json!({"type": "message", "id": "a0", "message": {"role": "system", "content": "", "sections": {}}}),
+            say("user", "Why is it slow?"),
+            say("assistant", "The index is missing."),
+        ];
+        let found = one(Tool::Pi, &lines(&chat)).unwrap();
+        assert_eq!(
+            (&found.title[..], found.folder.to_str(), found.talk.len()),
+            ("Why is it slow?", Some("/code/y"), 2)
+        );
+        assert_eq!(found.chat, Chat::one("01a2-b").unwrap());
+        chat.push(json!({"type": "session_info", "name": "Slow search"}));
+        assert_eq!(one(Tool::Pi, &lines(&chat)).unwrap().title, "Slow search");
+        assert!(one(Tool::Pi, &lines(&chat[..2])).is_none(), "nothing was said");
+    }
+
+    #[test]
     fn opencode_list() {
         let talk = json!([{"user": 0, "text": "Pears."}, {"user": 1, "text": "Fruit?"}]).to_string();
         let mut list = json!([{"id": "ses_1", "title": "New session - 2026", "directory": "/code", "updated": 9, "bytes": 5, "talk": talk}]);
@@ -362,5 +403,7 @@ mod tests {
         assert!(!is_chat(Tool::Claude, "claude/projects/-code/0a/subagents/agent-1.jsonl".as_ref()));
         assert!(!is_chat(Tool::Claude, "claude/history.jsonl".as_ref()));
         assert!(is_chat(Tool::Codex, "codex/sessions/2026/12/16/rollout-1.jsonl".as_ref()));
+        assert!(is_chat(Tool::Pi, "pi/sessions/--code-y--/2026_01a.jsonl".as_ref()));
+        assert!(is_chat(Tool::Pi, "pi/sessions/2026_01a.jsonl".as_ref()) && !is_chat(Tool::Pi, "pi/x.jsonl".as_ref()));
     }
 }

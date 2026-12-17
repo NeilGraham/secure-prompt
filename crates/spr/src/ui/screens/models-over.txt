@@ -1,0 +1,12 @@
+  Secure Prompt 1.0.0  ·  alice
+
+  Which model?
+  On gaming-pc. The speed was measured there, writing one answer.
+
+    ● qwen4           34 GB   690 tok/s
+  ❯ × deepseek       260 GB    60 tok/s
+      small            8 GB   300 tok/s
+
+  Memory  × would fill 20 of 24 GB graphics memory; the limit is 50%
+
+  ↑↓ to move · Esc to go back

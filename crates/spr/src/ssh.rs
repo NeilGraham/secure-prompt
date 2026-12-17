@@ -9,9 +9,11 @@ use crate::{
 };
 use anyhow::{Context, Result, bail};
 use fleet_common::{
-    api::{Machine, Model},
+    api::{Loaded, Machine, Model},
     http::{self, Connection},
-    printable, wol,
+    printable,
+    room::Limits,
+    wol,
 };
 use std::{process::Stdio, time::Duration};
 use tokio::{
@@ -70,7 +72,22 @@ impl Ssh {
             Some(text) => read_look(text),
             None => nothing(if pc.mac.is_some() { State::Off } else { State::Unreachable }),
         };
-        Pc { name: pc.host.clone(), way: Way::Ssh(pc.clone()), state, models, person, context: 0, card, machine }
+        // It has one engine with one model.
+        let there = |m: &Model| Loaded { name: m.name.clone(), vram_mib: m.vram_mib, ram_mib: m.ram_mib, running: 0 };
+        let loaded = models.first().filter(|_| state == State::Ready).map(there).into_iter().collect();
+        Pc {
+            name: pc.host.clone(),
+            way: Way::Ssh(pc.clone()),
+            state,
+            models,
+            person,
+            context: 0,
+            card,
+            machine,
+            loaded,
+            together: 1,
+            limits: Limits::default(),
+        }
     }
 
     /// Wakes the PC over the local network and waits until it answers.
@@ -208,11 +225,11 @@ mod tests {
     #[test]
     fn looking_at_a_pc() {
         let look = |s: &str| read_look(&s.replace('|', "\r\n").replace('¦', "|"));
-        let card = |used_gb| Some(Card { name: "RTX 0000".into(), used_gb, total_gb: 24 });
+        let card = |used| Some(Card::new("RTX 0000", used, 24564));
         let seen = look(
             "machine: Windows 11 ¦ Ryzen ¦ 16 ¦ 64638772 ¦ 60444468|ready|NVIDIA GeForce RTX 0000, 24564, 21000|person|{\"name\":\"qwen4\",\"size_gb\":27}",
         );
-        assert_eq!((seen.state, seen.card, seen.person), (State::Ready, card(21), true));
+        assert_eq!((seen.state, seen.card, seen.person), (State::Ready, card(21000), true));
         let machine = seen.machine.unwrap();
         assert_eq!((machine.threads, machine.ram_mib, machine.ram_used_mib), (16, 63123, 4096));
         assert_eq!(seen.models, [Model { name: "qwen4".into(), size_gb: 27, ..Model::default() }]);

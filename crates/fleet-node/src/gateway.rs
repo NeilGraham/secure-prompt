@@ -4,6 +4,7 @@ use crate::{
     Config,
     engine::Engine,
     isolate::{isolate, scrub, session},
+    loads::{Loads, Using},
     log::log,
     remote::Eyes,
 };
@@ -17,6 +18,7 @@ use fleet_common::{
     sign::proven_device,
     unix_now,
 };
+use serde::Deserialize;
 use serde_json::json;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -37,6 +39,7 @@ pub struct Gateway {
     pub bundle: Bundle,
     pub engine: Engine,
     pub eyes: Eyes,
+    pub loads: Arc<Loads>,
     api_key: String,
     live: Mutex<Live>,
 }
@@ -84,11 +87,32 @@ impl Gateway {
         Self {
             engine: Engine::new(config.engine.clone()),
             eyes: Eyes::new(config.remote.clone()),
+            loads: Arc::default(),
             config,
             bundle,
             api_key,
             live: Mutex::new(live),
         }
+    }
+
+    pub fn api_key(&self) -> &str {
+        &self.api_key
+    }
+
+    /// The model a request is for, as it is called here. With only one, that is the one,
+    /// whatever the request says.
+    fn wanted(&self, body: &[u8]) -> Option<&str> {
+        #[derive(Deserialize)]
+        struct Asked {
+            #[serde(default)]
+            model: String,
+        }
+        let models = &self.config.engine.models;
+        if let [only] = &models[..] {
+            return Some(&only.name);
+        }
+        let asked = serde_json::from_slice::<Asked>(body).map_or(String::new(), |a| a.model);
+        models.iter().find(|m| m.name == asked).map(|m| &m.name[..])
     }
 
     pub fn live(&self) -> MutexGuard<'_, Live> {
@@ -155,7 +179,7 @@ impl Gateway {
             }
         };
         // Only as many at a time as the user has places, so nobody can fill the memory.
-        let turn = Turn::take(&self, &claims.user).await?;
+        let mut turn = Turn::take(&self, &claims.user).await?;
         let Ok(Ok(body)) = timeout(Duration::from_secs(120), http::read(body, MAX_REQUEST)).await else {
             return refuse(413, "the request is too large or too slow");
         };
@@ -166,6 +190,14 @@ impl Gateway {
                 Err(why) => return refuse(400, why),
             },
         };
+        if head.method != http::Method::GET {
+            let model = self.wanted(&body);
+            turn.using = model.map(|m| self.loads.using(m));
+            // Not 503, which the agents would try again and again.
+            if let Err(why) = self.loads.admit(&self, model.unwrap_or("")).await {
+                return refuse(400, why);
+            }
+        }
         if let Err(why) = self.engine.ready().await {
             return refuse(503, format!("model is not ready: {why}"));
         }
@@ -252,6 +284,7 @@ impl Lines {
 /// One of a user's few places. Keeps the engine from being stopped until dropped.
 struct Turn {
     gateway: Arc<Gateway>,
+    using: Option<Using>,
     _place: OwnedSemaphorePermit,
 }
 
@@ -270,7 +303,7 @@ impl Turn {
         free(&live)?; // the owner may have come back during the wait
         live.active += 1;
         live.last_request = Instant::now();
-        Ok(Self { gateway: gateway.clone(), _place: place })
+        Ok(Self { gateway: gateway.clone(), using: None, _place: place })
     }
 }
 

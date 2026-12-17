@@ -8,15 +8,16 @@ use crate::{
     agent::Approval,
     chats::{Found, Place},
     models,
-    pcs::{Pc, State, Way, processor},
+    pcs::{Pc, State, Way, gb, processor},
     term::{MIN_PASSWORD, all_capitals},
-    tools::{self, Tool},
+    tools,
 };
 use Style::*;
 use fleet_common::{
     VERSION,
-    api::{Invite, Model},
+    api::{Invite, Loaded, Model},
     printable,
+    room::Memory,
 };
 use std::time::Duration;
 
@@ -356,22 +357,30 @@ fn values(p: &Sheet, app: &App, row: Row) -> Line {
         Row::Pc => pc_names(app, p),
         Row::Model => {
             let family = app.kind().map(models::family);
-            let all: Vec<_> = app.families().into_iter().map(models::family).collect();
-            names(p, &all, all.iter().position(|f| Some(*f) == family))
+            let kinds = app.kinds().0;
+            let mark = |family: &str| {
+                let quants: Vec<_> = kinds.iter().filter(|k| models::family(k) == family).collect();
+                Mark::of(quants.iter().any(|k| app.is_loaded(k)), quants.iter().all(|k| app.is_over(k)))
+            };
+            let all: Vec<_> = app.families().into_iter().map(models::family).map(|f| (f, mark(f))).collect();
+            names(p, &all, all.iter().position(|(f, _)| Some(*f) == family))
         }
         Row::Quant => {
             let all = app.quants();
             let at = all.iter().position(|m| Some(*m) == app.kind());
-            names(p, &all.iter().map(|m| &m.quant[..]).collect::<Vec<_>>(), at)
+            let mark = |m: &Model| Mark::of(app.is_loaded(m), app.is_over(m));
+            names(p, &all.iter().map(|m| (&m.quant[..], mark(m))).collect::<Vec<_>>(), at)
         }
         Row::Context => {
             let (all, now) = (models::contexts(&app.forms()), app.context_length());
-            let shown: Vec<String> = all.iter().map(|c| models::show_context(*c)).collect();
-            names(p, &shown.iter().map(|s| &s[..]).collect::<Vec<_>>(), all.iter().rposition(|c| *c <= now))
+            let over = |c| models::form_for(&app.forms(), c).is_some_and(|m| app.over(m).is_some());
+            let shown: Vec<_> = all.iter().map(|c| (models::show_context(*c), Mark::of(false, over(*c)))).collect();
+            let shown: Vec<_> = shown.iter().map(|(s, mark)| (&s[..], *mark)).collect();
+            names(p, &shown, all.iter().rposition(|c| *c <= now))
         }
         Row::Tool => {
             let at = tools::ALL.iter().position(|t| *t == app.tool);
-            names(p, &tools::ALL.map(Tool::title), at)
+            names(p, &tools::ALL.map(|t| (t.title(), Mark::None)), at)
         }
         Row::Folder => vec![(Plain, format!("  {}", fit(&shorten(&app.folder), p.columns - 16, p.s.more)))],
         Row::Chat => match app.chat() {
@@ -391,8 +400,36 @@ fn values(p: &Sheet, app: &App, row: Row) -> Line {
     }
 }
 
-fn names(p: &Sheet, all: &[&str], at: Option<usize>) -> Line {
-    let all: Vec<_> = all.iter().map(|name| vec![(Plain, fit(name, 40, p.s.more))]).collect();
+/// What is special about a choice.
+#[derive(Clone, Copy, PartialEq)]
+enum Mark {
+    None,
+    /// It is in the PC's memory, so it answers at once, and takes nothing more.
+    Loaded,
+    /// It can be looked at and not started.
+    Over,
+}
+
+impl Mark {
+    fn of(loaded: bool, over: bool) -> Self {
+        match (loaded, over) {
+            (true, _) => Mark::Loaded,
+            (_, true) => Mark::Over,
+            _ => Mark::None,
+        }
+    }
+}
+
+fn names(p: &Sheet, all: &[(&str, Mark)], at: Option<usize>) -> Line {
+    let one = |(name, mark): &(&str, Mark)| {
+        let name = fit(name, 40, p.s.more);
+        match mark {
+            Mark::None => vec![(Plain, name)],
+            Mark::Loaded => vec![(Good, format!("{} ", p.s.dot)), (Plain, name)],
+            Mark::Over => vec![(Dim, format!("{} {name}", p.s.cross))],
+        }
+    };
+    let all: Vec<_> = all.iter().map(one).collect();
     if all.is_empty() { vec![] } else { side_by_side(p, &all, at.unwrap_or(0)) }
 }
 
@@ -439,7 +476,13 @@ fn about(p: &mut Sheet, app: &App) {
 fn side_by_side(p: &Sheet, all: &[Line], at: usize) -> Line {
     let length = |l: &Line| l.iter().map(|(_, t)| width(t)).sum::<usize>() + 4;
     let show = |l: &Line, chosen: bool| {
-        let (strong, tick) = if chosen { (AccentBold, p.s.tick) } else { (Dim, " ") };
+        // What cannot be started stays grey, with the pointer instead of the tick.
+        let grey = l.iter().all(|(s, _)| *s == Dim);
+        let (strong, tick) = match chosen {
+            true if grey => (Dim, p.s.pointer),
+            true => (AccentBold, p.s.tick),
+            false => (Dim, " "),
+        };
         let name = l.iter().map(|(s, t)| (if *s == Plain { strong } else { *s }, t.clone()));
         [(strong, format!("{tick} "))].into_iter().chain(name).chain([(Plain, "  ".into())]).collect::<Line>()
     };
@@ -488,11 +531,17 @@ fn about_pc(p: &mut Sheet, app: &App) {
         }
         return;
     };
+    let loaded = match &pc.loaded[..] {
+        [] => String::new(),
+        [one] => fit(&one.name, 24, p.s.more),
+        several => format!("{} models", several.len()),
+    };
     let status = match pc.state {
-        State::Ready | State::Loading => pc.state.words(),
-        State::On => "on (model not loaded)",
-        State::Off => "off; it will be woken when you start",
-        other => other.words(),
+        State::Ready if !loaded.is_empty() => format!("ready with {loaded}"),
+        State::Ready | State::Loading => pc.state.words().into(),
+        State::On => "on (model not loaded)".into(),
+        State::Off => "off; it will be woken when you start".into(),
+        other => other.words().to_string(),
     };
     let person = match (pc.state.usable(), pc.person) {
         (false, _) => "",
@@ -508,21 +557,33 @@ fn about_pc(p: &mut Sheet, app: &App) {
     let through = fit(&through, p.columns.saturating_sub(13 + width(&status)), p.s.more);
     fact(p, "Status", vec![(style, format!("{symbol} ")), (Plain, status), (Dim, through)]);
     let (bar, rest) = (p.s.bar, p.s.bar_rest);
-    let in_use = |used: i64, total: i64, what: String| -> Line {
-        let filled = ((used * BAR as i64 + total / 2) / total.max(1)).clamp(0, BAR as i64) as usize;
+    let (more, room) = (p.s.more, p.columns);
+    // The part that the loaded models take is drawn differently, and named.
+    let in_use = |m: Memory, part: fn(&Loaded) -> i64, what: &str| -> Line {
+        let cells =
+            |mib: i64| ((mib * BAR as i64 + m.total_mib / 2) / m.total_mib.max(1)).clamp(0, BAR as i64) as usize;
+        let models = pc.loaded.iter().map(part).sum::<i64>().clamp(0, m.used_mib.max(0));
+        let filled = cells(m.used_mib).max((models > 0) as usize);
+        let of_models = if models > 0 { cells(models).clamp(1, filled) } else { 0 };
+        let mut text = format!("{} of {} GB in use", gb(m.used_mib), gb(m.total_mib));
+        if models > 0 {
+            text += &format!(", {} by {}", gb(models), fit(&loaded, 14, more));
+        }
+        let text = format!("{text:<21}");
+        let what = fit(what, room.saturating_sub(13 + BAR + 2 + width(&text) + 2).min(28), more);
         vec![
-            (Accent, bar.repeat(filled)),
+            (Accent, bar.repeat(filled - of_models)),
+            (Good, p.s.bar_model.repeat(of_models)),
             (Dim, rest.repeat(BAR - filled)),
-            (Plain, format!("  {:<21}", format!("{used} of {total} GB in use"))),
-            (Plain, what),
+            (Plain, format!("  {text}")),
+            (Plain, if models > 0 { format!("  {what}") } else { what }),
         ]
     };
-    let more = p.s.more;
-    let card = pc.card.as_ref().map(|c| in_use(c.used_gb, c.total_gb, fit(&c.name, 28, more)));
+    let card = pc.card.as_ref().map(|c| in_use(c.memory, |l| l.vram_mib, &c.name));
+    let ram = pc.machine.as_ref().map(|m| Memory { used_mib: m.ram_used_mib, total_mib: m.ram_mib });
+    let ram = ram.map(|m| in_use(m, |l| l.ram_mib, "RAM"));
     fact(p, "Graphics", card.unwrap_or_else(unknown));
-    let gb = |mib: i64| (mib + 512) / 1024;
-    let memory = pc.machine.as_ref().map(|m| in_use(gb(m.ram_used_mib), gb(m.ram_mib), "RAM".into()));
-    fact(p, "Memory", memory.unwrap_or_else(unknown));
+    fact(p, "Memory", ram.unwrap_or_else(unknown));
     let machine = pc.machine.as_ref().map(|m| {
         let system = fit(&printable(&m.system), 20, more);
         vec![(Plain, format!("{}, {} threads, {system}", fit(&processor(&m.cpu), 30, more), m.threads))]
@@ -535,18 +596,41 @@ fn about_model(p: &mut Sheet, app: &App) {
     let title = if m.title.is_empty() { models::family(m) } else { &m.title };
     let maker = if m.maker.is_empty() { String::new() } else { format!("  by {}", m.maker) };
     fact(p, "Name", vec![(Plain, fit(title, 48, p.s.more)), (Dim, fit(&maker, 24, p.s.more))]);
-    let parameters = (!m.parameters.is_empty()).then(|| format!("{} parameters", m.parameters));
-    let quant = (!m.quant.is_empty()).then(|| format!("quantized to {}", m.quant));
+    let names = [&m.parameters, &m.quant].into_iter().filter(|t| !t.is_empty()).cloned();
     let size = (m.size_gb > 0).then(|| format!("{} GB", m.size_gb));
-    let size: Vec<String> = parameters.into_iter().chain(quant).chain(size).collect();
-    let size = if size.is_empty() { unknown() } else { vec![(Plain, fit(&size.join(", "), p.columns - 12, p.s.more))] };
-    fact(p, "Size", size);
     let speed = (m.tok_s > 0).then(|| format!("writes {} tok/s", m.tok_s));
     let context = (app.context_length() > 0).then(|| format!("{} context", models::show_context(app.context_length())));
-    fact(p, "Speed", vec![(Plain, speed.into_iter().chain(context).collect::<Vec<_>>().join(", "))]);
+    let size: Vec<String> = names.chain(size).chain(speed).chain(context).collect();
+    let size = if size.is_empty() { unknown() } else { vec![(Plain, fit(&size.join(", "), p.columns - 12, p.s.more))] };
+    fact(p, "Size", size);
+    let takes = takes(p, app, m);
+    fact(p, "Memory", takes);
     if !m.about.is_empty() {
         fact(p, "Good at", vec![(Plain, fit(&m.about, p.columns - 12, p.s.more))]);
     }
+}
+
+/// What a model needs of the PC's memory, and whether it can have that now.
+fn takes(p: &Sheet, app: &App, m: &Model) -> Line {
+    let Some(pc) = app.chosen() else { return unknown() };
+    let room = p.columns - 14;
+    if let Some(loaded) = pc.is_loaded(m) {
+        let others = match loaded.running {
+            0 => "loaded now; several people can use it at the same time".into(),
+            1 => "loaded now and answering a request; you can use it, too".into(),
+            n => format!("loaded now and answering {n} requests; you can use it, too"),
+        };
+        return vec![(Good, format!("{} ", p.s.dot)), (Plain, fit(&others, room, p.s.more))];
+    }
+    if let Some(over) = app.over(m) {
+        return vec![(Warn, format!("{} ", p.s.cross)), (Plain, fit(&over.to_string(), room, p.s.more))];
+    }
+    let part = |mib: i64, what: &str| (mib > 0).then(|| format!("{} GB {what}", gb(mib)));
+    let needs: Vec<_> = part(m.vram_mib, "graphics memory").into_iter().chain(part(m.ram_mib, "RAM")).collect();
+    let needs = if needs.is_empty() { "not known yet".into() } else { format!("needs {}", needs.join(" and ")) };
+    let leaves: Vec<&str> = pc.replaced(m).iter().map(|l| &l.name[..]).collect();
+    let instead = if leaves.is_empty() { String::new() } else { format!("; replaces {}", leaves.join(", ")) };
+    vec![(Plain, fit(&(needs + &instead), room + 2, p.s.more))]
 }
 
 /// What the chosen length of context costs on this PC.
@@ -562,8 +646,9 @@ fn about_context(p: &mut Sheet, app: &App) {
     fact(p, "When full", vec![(Plain, full)]);
     if let Some(card) = app.chosen().and_then(|pc| pc.card.as_ref()).filter(|_| e.vram_mib > 0.0) {
         let used = e.vram_mib / 1024.0;
-        let tight = used > card.total_gb as f64 * 0.96;
-        let text = format!("{about}{used:.1} of {} GB", card.total_gb);
+        let total = gb(card.memory.total_mib);
+        let tight = used > total as f64 * 0.96;
+        let text = format!("{about}{used:.1} of {total} GB");
         fact(
             p,
             "Graphics",
@@ -646,6 +731,13 @@ fn models_page(p: &mut Sheet, app: &App, at: usize) {
     let (names, quants) = (longest(models::family, 30).max(10), longest(|m| &m.quant, 14));
     for (i, m) in kinds.iter().enumerate() {
         let here = i == at;
+        let over = app.is_over(m);
+        let (mark_style, mark) = match (app.is_loaded(m), i == chosen) {
+            (true, _) => (Good, p.s.dot),
+            _ if over => (Dim, p.s.cross),
+            (_, true) => (AccentBold, p.s.tick),
+            _ => (Plain, " "),
+        };
         let cell = |text: &str, most: usize| {
             let text = fit(text, most, p.s.more);
             format!("{text}{}", " ".repeat(most - width(&text)))
@@ -655,9 +747,14 @@ fn models_page(p: &mut Sheet, app: &App, at: usize) {
         let context = if most > 0 { format!("{} context", models::show_context(most)) } else { String::new() };
         p.line(vec![
             (Accent, if here { p.s.pointer } else { " " }),
+            (mark_style, &format!(" {mark} ")),
             (
-                if here { AccentBold } else { Plain },
-                &format!(" {} {}", if i == chosen { p.s.tick } else { " " }, cell(models::family(m), names)),
+                match (over, here) {
+                    (true, _) => Dim,
+                    (_, true) => AccentBold,
+                    _ => Plain,
+                },
+                &cell(models::family(m), names),
             ),
             (Dim, &format!("  {}", cell(&m.quant, quants))),
             (Dim, &format!("  {:>7}  {:>10}  {context:>13}", figure(m.size_gb, "GB"), figure(m.tok_s, "tok/s"))),
@@ -670,11 +767,27 @@ fn models_page(p: &mut Sheet, app: &App, at: usize) {
         p.line(vec![(Bold, &fit(&m.title, 50, p.s.more)), (Dim, &fit(&format!("{maker}{parameters}"), 50, p.s.more))]);
         p.text(Plain, &m.about);
     }
-    p.keys(&[("Enter", "to choose"), (p.s.up_down, "to move"), ("Esc", "to go back")]);
+    let pointed = kinds.get(at);
+    if let Some(form) = pointed.and_then(|kind| app.form_of(kind)) {
+        p.blank();
+        let takes = takes(p, app, form);
+        p.lines.push([(Dim, format!("{MARGIN}Memory  "))].into_iter().chain(takes).collect());
+    }
+    let mut keys = vec![("Enter", "to choose"), (p.s.up_down, "to move"), ("Esc", "to go back")];
+    if pointed.is_some_and(|kind| app.is_over(kind)) {
+        keys.remove(0);
+    }
+    p.keys(&keys);
 }
 
 /// One sentence with everything that will happen.
 fn summary(p: &mut Sheet, app: &App, pc: &Pc) {
+    if pc.state.usable()
+        && let Some(m) = app.form().filter(|m| app.over(m).is_some())
+    {
+        let text = format!("{} is over the limit on {}. Choose another model.", m.name, pc.name);
+        return p.line(vec![(Warn, p.s.warning), (Plain, &format!(" {}", fit(&text, p.columns - 2, p.s.more)))]);
+    }
     let (pc, state, tool) = (pc.name.as_str(), pc.state, app.tool.title());
     let start = match state {
         State::InUse | State::Unreachable => {

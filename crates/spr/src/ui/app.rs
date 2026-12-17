@@ -13,7 +13,10 @@ use crate::{
     tools::{self, Tool},
 };
 use crossterm::event::KeyCode;
-use fleet_common::api::{Invite, Model};
+use fleet_common::{
+    api::{Invite, Model},
+    room::{Limits, Over},
+};
 use std::{path::PathBuf, time::Duration};
 
 /// A line the user types.
@@ -210,6 +213,8 @@ pub struct App {
     /// Chosen with a sandbox, which is remembered, and without one, which is not.
     pub approvals: [Option<Approval>; 2],
     pub keep_minutes: u32,
+    /// The user's own; a PC's owner can have set one, too.
+    pub limits: Limits,
     pub folder: PathBuf,
     pub chat: Picked,
     /// All of them, once they were read.
@@ -248,6 +253,7 @@ impl App {
             my_settings: false,
             approvals: [last.approval.parse().ok(), None],
             keep_minutes: last.keep_minutes.unwrap_or(config::KEEP_MINUTES),
+            limits: last.limits,
             folder,
             chat: Picked::New,
             chats: vec![],
@@ -269,6 +275,7 @@ impl App {
             tool: self.tool.name().into(),
             approval: self.approvals[0].map_or("", Approval::name).into(),
             keep_minutes: Some(self.keep_minutes),
+            limits: self.limits,
         }
     }
 
@@ -344,12 +351,43 @@ impl App {
     }
 
     /// One entry for each model and quantization, and which of them is chosen: the one
-    /// wanted, else the usual one.
+    /// wanted, else the first that fits.
     pub fn kinds(&self) -> (Vec<&Model>, usize) {
         let kinds = models::kinds(self.models());
         let named = |m: &&Model| models::family(m) == self.model;
         let at = kinds.iter().position(|m| named(m) && m.quant == self.quant).or(kinds.iter().position(named));
-        (kinds, at.unwrap_or(0))
+        let usual = || {
+            let usual = self.chosen()?.usual_model(self.limits)?;
+            kinds.iter().position(|m| models::family(m) == models::family(usual) && m.quant == usual.quant)
+        };
+        let at = at.or_else(usual).unwrap_or(0);
+        (kinds, at)
+    }
+
+    /// Why an entry cannot be loaded on the chosen PC now.
+    pub fn over(&self, entry: &Model) -> Option<Over> {
+        self.chosen()?.over(entry, self.limits)
+    }
+
+    /// The entry that choosing this model and quantization would load.
+    pub fn form_of(&self, kind: &Model) -> Option<&Model> {
+        if Some(kind) == self.kind() {
+            return self.form();
+        }
+        let forms = models::forms(self.models(), kind);
+        models::form_for(&forms, self.chosen()?.usual_context(&forms, self.limits))
+    }
+
+    /// Whether any entry of this model and quantization is loaded there.
+    pub fn is_loaded(&self, kind: &Model) -> bool {
+        let there = |m: &&Model| self.chosen().is_some_and(|pc| pc.is_loaded(m).is_some());
+        models::forms(self.models(), kind).iter().any(there)
+    }
+
+    /// Whether none of its entries can be loaded now.
+    pub fn is_over(&self, kind: &Model) -> bool {
+        let forms = models::forms(self.models(), kind);
+        !forms.is_empty() && forms.iter().all(|m| self.over(m).is_some())
     }
 
     pub fn kind(&self) -> Option<&Model> {
@@ -379,7 +417,8 @@ impl App {
     pub fn context_length(&self) -> u64 {
         let forms = self.forms();
         let most = forms.last().map_or(0, |m| m.context);
-        self.context.unwrap_or_else(|| models::recommended(&forms)).min(most)
+        let usual = || self.chosen().map_or(0, |pc| pc.usual_context(&forms, self.limits));
+        self.context.unwrap_or_else(usual).min(most)
     }
 
     /// The entry that will be loaded.
@@ -534,6 +573,8 @@ impl App {
                     KeyCode::Up | KeyCode::Char('k') | KeyCode::BackTab => {
                         Page::Models { at: (at + count - 1) % count }
                     }
+                    // It can be looked at, and the page says why it cannot be chosen.
+                    KeyCode::Enter if self.kinds().0.get(at).is_some_and(|kind| self.is_over(kind)) => return None,
                     KeyCode::Enter => {
                         self.take_kind(at);
                         Page::Main
@@ -643,7 +684,10 @@ impl App {
                 Some(State::Unreachable) => {
                     self.say(false, format!("{} cannot be reached. Is it on, and is your network connected?", self.pc))
                 }
-                Some(_) => return Some(Do::Start),
+                Some(_) => match self.form().and_then(|m| Some((m.name.clone(), self.over(m)?))) {
+                    Some((model, over)) => self.say(false, format!("{model} {over}")),
+                    None => return Some(Do::Start),
+                },
                 None => {}
             },
             _ => {
@@ -784,7 +828,8 @@ impl App {
         let keep = over_ssh.then_some(More::Keep);
         let password = self.unlocked.then_some(More::Password);
         let first = [More::Servers, More::Sandbox, More::Update];
-        first.into_iter().chain(password).chain(keep).chain([More::Keys]).collect()
+        let last = [More::GraphicsLimit, More::RamLimit, More::Keys];
+        first.into_iter().chain(password).chain(keep).chain(last).collect()
     }
 
     fn more(&mut self) -> Option<Do> {
@@ -797,6 +842,16 @@ impl App {
             More::Keep => {
                 const STEPS: [u32; 6] = [0, 5, 15, 30, 60, 120];
                 self.keep_minutes = STEPS.into_iter().find(|s| *s > self.keep_minutes).unwrap_or(0);
+                return Some(Do::Remember);
+            }
+            limit @ (More::GraphicsLimit | More::RamLimit) => {
+                let graphics = *limit == More::GraphicsLimit;
+                let of = if graphics { &mut self.limits.vram_pct } else { &mut self.limits.ram_pct };
+                // Down from none, and round again. One set with `spr limit` can be in between.
+                *of = match *of {
+                    None => Some(90),
+                    Some(p) => [80, 70, 60, 50].into_iter().find(|next| *next < p),
+                };
                 return Some(Do::Remember);
             }
             More::Keys => self.page = Page::Keys,
@@ -812,6 +867,8 @@ pub enum More {
     Password,
     Servers,
     Keep,
+    GraphicsLimit,
+    RamLimit,
     Keys,
 }
 
@@ -819,7 +876,7 @@ impl More {
     pub fn words(self, app: &App) -> (String, &'static str) {
         let (title, explanation) = match self {
             More::Sandbox => ("Check the sandbox", "Try the known ways out of it, and repair what is missing"),
-            More::Update => ("Update the tools", "Look for newer versions of Claude Code, opencode and Codex"),
+            More::Update => ("Update the tools", "Look for newer versions of Claude Code, opencode, Codex and pi"),
             More::Password => ("Change your password", "It opens your encrypted history on this computer"),
             More::Servers => ("Servers and computers", "Use an invite, or add another computer of yours"),
             More::Keep => {
@@ -829,6 +886,15 @@ impl More {
                 };
                 let explanation = "After you stop, on PCs over SSH. Enter changes it";
                 return (format!("Keep the model loaded: {time}"), explanation);
+            }
+            limit @ (More::GraphicsLimit | More::RamLimit) => {
+                let (name, pct) = match limit {
+                    More::GraphicsLimit => ("graphics memory", app.limits.vram_pct),
+                    _ => ("RAM", app.limits.ram_pct),
+                };
+                let most = pct.map_or("none".into(), |p| format!("{p}%"));
+                let explanation = "Of all a PC has, in use in all. Models above it cannot be started";
+                return (format!("Limit for {name}: {most}"), explanation);
             }
             More::Keys => ("All keys", "And the same things as plain commands"),
         };

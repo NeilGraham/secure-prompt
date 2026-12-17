@@ -150,8 +150,19 @@ pub async fn run(o: Options, ssh: Ssh, account: Option<Arc<Account>>) -> Result<
         Mode::Sandbox { internet: true, .. } => Some(search::address().await),
         _ => None,
     };
-    let picked = models::pick(&pc.models, o.model.as_deref(), o.context);
+    let own = config::last().limits;
+    let wanted = o.model.clone().or_else(|| pc.usual_model(own).map(|m| m.name.clone()));
+    let context = o.context.or_else(|| {
+        let kind = models::pick(&pc.models, wanted.as_deref(), None)?.0;
+        Some(pc.usual_context(&models::forms(&pc.models, &kind), own))
+    });
+    let picked = models::pick(&pc.models, wanted.as_deref(), context.filter(|c| *c > 0));
     ensure!(picked.is_some() || pc.models.is_empty() || o.model.is_none(), "{} has no such model", pc.name);
+    if let Some((model, _)) = &picked
+        && let Some(over) = pc.over(model, own)
+    {
+        bail!("{} cannot be loaded on {} now: it {over} (`spr limit` shows yours)", model.name, pc.name);
+    }
     let (proxy, context) = Proxy::open(&pc, &ssh, search.clone()).await?;
     let (name, context) = match picked {
         Some((model, wanted)) => (model.name, if wanted > 0 { wanted } else { context }),

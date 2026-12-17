@@ -9,4 +9,6 @@
   Qwen4 35B A3B by Alibaba, 35B parameters
   Quick all-round coding; small edits, questions, scripts.
 
+  Memory  not known yet
+
   Enter to choose · ↑↓ to move · Esc to go back

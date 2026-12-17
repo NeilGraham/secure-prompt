@@ -38,7 +38,12 @@ async fn answer(req: Request, dir: PathBuf) -> Response {
         return http::json(401, &json!({"error": "wrong key"}));
     }
     if head.method == "GET" {
-        return http::json(200, &json!({"data": [{"id": "qwen4"}]}));
+        // With several models, it says which is loaded.
+        let Ok(loaded) = std::fs::read_to_string(dir.join("loaded")) else {
+            return http::json(200, &json!({"data": [{"id": "qwen4"}]}));
+        };
+        let row = |m: &str| json!({"id": m, "status": if loaded.trim() == m { "loaded" } else { "unloaded" }});
+        return http::json(200, &json!({"data": [row("qwen4"), row("deepseek")]}));
     }
     let body: Value = serde_json::from_slice(&http::read(body, 64 << 20).await.unwrap()).unwrap();
     note(&dir, "requests", &body.to_string());

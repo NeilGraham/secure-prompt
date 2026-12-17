@@ -1,6 +1,6 @@
 # Secure Prompt (`spr`)
 
-Use Claude Code, opencode or Codex with an AI model that runs on a PC you trust, such as a gaming PC at a friend's home, instead of a company's servers.
+Use Claude Code, opencode, Codex or pi with an AI model that runs on a PC you trust, such as a gaming PC at a friend's home, instead of a company's servers.
 
 ![The menu: choosing a PC, a model, a tool and a mode](docs/images/main.png)
 
@@ -32,4 +32,4 @@ Any network that connects the two works: [Tailscale](https://tailscale.com), ano
 | [Security design](docs/security.md) | What is protected, how, and what is not |
 | [Development](docs/development.md) | Building, testing, and where things are |
 
-Not made or endorsed by Anthropic, OpenAI, the opencode project, or any engine's makers. [MIT licence](LICENSE).
+Not made or endorsed by Anthropic, OpenAI, the opencode project, Earendil Works, or any engine's makers. [MIT licence](LICENSE).

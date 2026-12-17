@@ -5,6 +5,7 @@ pub mod api;
 pub mod files;
 pub mod http;
 pub mod numbers;
+pub mod room;
 pub mod sign;
 pub mod tls;
 pub mod wol;

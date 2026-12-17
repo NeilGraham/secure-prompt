@@ -4,7 +4,7 @@
     Model     ✓ qwen4
     Quant     ✓ Q3_XXS    Q4_XS
   ❯ Context     64K    96K    128K  ✓ 192K    256K
-    Tool      ✓ Claude Code    opencode    Codex
+    Tool      ✓ Claude Code    opencode    Codex    pi
     Folder      /home/alice/code/website
     Sandbox   ✓ On    Off
     Edits     ✓ This folder    Nothing

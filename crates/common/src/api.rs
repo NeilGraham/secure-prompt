@@ -1,6 +1,9 @@
 //! The JSON types of the control server's API, and the calls a model PC accepts.
 
-use crate::sign::{SigningKey, VerifyingKey};
+use crate::{
+    room::Limits,
+    sign::{SigningKey, VerifyingKey},
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -23,7 +26,7 @@ pub fn allowed(method: &str, path: &str) -> bool {
 /// The headers an agent's request keeps on its way to the engine.
 pub const PASSED_ON: [&str; 4] = ["content-type", "accept", "anthropic-version", "anthropic-beta"];
 
-/// The headers in which Claude Code, opencode and Codex name the conversation.
+/// The headers in which Claude Code, opencode, Codex and pi name the conversation.
 pub const SESSION: [&str; 3] = ["x-claude-code-session-id", "x-session-affinity", "session-id"];
 
 /// The header with a device's proof of who it is (see `SigningKey::prove`).
@@ -159,6 +162,25 @@ pub struct Model {
     /// Measured with `spr bench --contexts`.
     #[serde(default)]
     pub speeds: Vec<Speed>,
+    /// What it takes of the PC's memory once it is loaded; 0 if not known.
+    #[serde(default)]
+    pub vram_mib: i64,
+    #[serde(default)]
+    pub ram_mib: i64,
+}
+
+/// A model that is loaded on a PC now.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Loaded {
+    pub name: String,
+    /// What it takes; 0 if not known.
+    #[serde(default)]
+    pub vram_mib: i64,
+    #[serde(default)]
+    pub ram_mib: i64,
+    /// How many requests it is answering, and not whose.
+    #[serde(default)]
+    pub running: u32,
 }
 
 /// How a model does with this much in its context.
@@ -191,9 +213,18 @@ pub struct Status {
     /// Someone is signed in at the PC, with the screen unlocked.
     pub person: bool,
     pub gpus: Vec<Gpu>,
-    /// Older gateways do not send it.
+    /// Older gateways do not send it, nor what follows.
     #[serde(default)]
     pub machine: Option<Machine>,
+    /// The one used last at the end.
+    #[serde(default)]
+    pub loaded: Vec<Loaded>,
+    /// How many models the engine keeps loaded at the same time; 0 is the same as 1.
+    #[serde(default)]
+    pub together: usize,
+    /// What the PC's owner allows.
+    #[serde(default)]
+    pub limits: Limits,
 }
 
 /// The server's answer to a report.

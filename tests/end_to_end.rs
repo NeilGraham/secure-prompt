@@ -95,6 +95,11 @@ fn text(o: &Output) -> String {
 
 impl Fleet {
     fn start() -> Self {
+        Self::start_with(|_| {})
+    }
+
+    /// The same with something different in the gateway's configuration.
+    fn start_with(change: impl Fn(&mut Value)) -> Self {
         let dir = files::temp_dir(&std::env::temp_dir().canonicalize().unwrap(), "fleet-test-").unwrap();
         let mut fleet = Self { dir, server: free_port(), node: free_port(), running: vec![] };
         for d in ["bin", "notes", "alice", "project", "downloads", "home"] {
@@ -109,7 +114,7 @@ impl Fleet {
         std::fs::copy(program("fake"), fleet.dir.join("engine")).unwrap();
         files::write(&fleet.dir.join("engine.key"), b"engine-key\n").unwrap();
         let engine = free_port();
-        let config = json!({
+        let mut config = json!({
             "bundle": bundle,
             "log": fleet.dir.join("node.log"),
             "engine": {
@@ -118,8 +123,10 @@ impl Fleet {
                 "dir": fleet.dir, "url": format!("http://127.0.0.1:{engine}"), "api_key_file": fleet.dir.join("engine.key"),
                 "log": fleet.dir.join("engine.log"), "models": [{"name": "qwen4"}], "context": 65536,
             },
-            "owner": {"flag_file": fleet.dir.join("pause")},
+            // Someone may well be sitting at the computer that runs the tests.
+            "owner": {"flag_file": fleet.dir.join("pause"), "show_presence": false},
         });
+        change(&mut config);
         files::write(&fleet.dir.join("node.json"), config.to_string().as_bytes()).unwrap();
         fleet.run("fleet-node", &["--config", fleet.dir.join("node.json").to_str().unwrap()]);
         fleet.offer_downloads();
@@ -580,14 +587,22 @@ fn the_tool_can_wait() {
 
 /// A request straight to the gateway, by someone who has what is given here.
 async fn knock(f: &Fleet, token: &str, device: Option<&SigningKey>) -> (u16, String) {
+    call(f, token, device, None).await
+}
+
+/// The same, or with a body a question to a model.
+async fn call(f: &Fleet, token: &str, device: Option<&SigningKey>, body: Option<Value>) -> (u16, String) {
     let bundle: Value = serde_json::from_slice(&std::fs::read(f.dir.join("bundle.json")).unwrap()).unwrap();
-    let url: hyper::Uri = format!("https://127.0.0.1:{}/v1/models", f.node).parse().unwrap();
+    let path = if body.is_some() { "chat/completions" } else { "models" };
+    let url: hyper::Uri = format!("https://127.0.0.1:{}/v1/{path}", f.node).parse().unwrap();
     let connection = Client::pinned(bundle["ca"].as_str().unwrap()).unwrap().connect(&url).await.unwrap();
-    let mut req = hyper::Request::get(url).header("authorization", format!("Bearer {token}"));
+    let method = if body.is_some() { "POST" } else { "GET" };
+    let mut req = hyper::Request::builder().method(method).uri(url).header("authorization", format!("Bearer {token}"));
     if let Some(device) = device {
         req = req.header(PROOF, device.prove(&connection.binding));
     }
-    let reply = connection.send(req.body(full("")).unwrap()).await.unwrap();
+    let body = body.map_or(String::new(), |b| b.to_string());
+    let reply = connection.send(req.body(full(body)).unwrap()).await.unwrap();
     let status = reply.status().as_u16();
     (status, String::from_utf8(http::read(reply.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap())
 }
@@ -631,6 +646,63 @@ async fn the_gateway_refuses_everything_that_is_not_quite_right() {
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     assert_eq!(status, 503);
+}
+
+/// The limit holds at the model PC itself, whatever program asks; but what is loaded is there
+/// for everyone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_over_the_owners_limit_is_not_loaded() {
+    let f = Fleet::start_with(|config| {
+        let huge = 1i64 << 40;
+        config["engine"]["models"] = json!([{"name": "qwen4", "ram_mib": 1}, {"name": "deepseek", "ram_mib": huge}]);
+        config["limits"] = json!({"ram_pct": 100});
+    });
+    let token_key = std::fs::read_to_string(f.dir.join("server/token.key")).unwrap();
+    let token_key = SigningKey::try_from(token_key.trim().to_string()).unwrap();
+    let person = |user: &str| {
+        let device = SigningKey::generate();
+        let (issued, expires) = (unix_now(), unix_now() + 600);
+        let nodes = vec!["gaming-pc".into()];
+        let token =
+            token_key.token(&Claims { user: user.into(), nodes, device: device.public().id(), issued, expires });
+        (token, device)
+    };
+    let (alice, bob) = (person("alice"), person("bob"));
+    let ask = |who: &(String, SigningKey), model: &str| {
+        let (who, body) = (who.clone(), json!({"model": model, "messages": [{"role": "user", "content": "hi"}]}));
+        let f = &f;
+        async move { call(f, &who.0, Some(&who.1), Some(body)).await }
+    };
+    wait_until("the gateway", || std::net::TcpStream::connect(("127.0.0.1", f.node)).is_ok());
+    let (status, body) = ask(&alice, "deepseek").await;
+    assert!(
+        status == 400 && body.contains("deepseek cannot be loaded now") && body.contains("limit is 100%"),
+        "{body}"
+    );
+    assert_eq!(f.note("requests"), "", "the engine never heard of it");
+    std::fs::write(f.dir.join("notes/loaded"), "qwen4").unwrap();
+    assert_eq!(ask(&alice, "qwen4").await.0, 200);
+    assert_eq!(ask(&bob, "deepseek").await.0, 400, "still too much in its place");
+    assert_eq!(ask(&bob, "other").await.0, 400);
+    // Its owner has loaded it themselves.
+    std::fs::write(f.dir.join("notes/loaded"), "deepseek").unwrap();
+    assert_eq!((ask(&alice, "deepseek").await.0, ask(&bob, "deepseek").await.0), (200, 200));
+
+    // The menu and the commands see the same.
+    f.joined_when("alice", "ready");
+    wait_until("the report", || f.ok("alice", &["status"], &[PASSWORD]).contains("deepseek is loaded"));
+    std::fs::write(f.dir.join("notes/loaded"), "qwen4").unwrap();
+    wait_until("the next report", || f.ok("alice", &["status"], &[PASSWORD]).contains("qwen4 is loaded"));
+    f.ok("alice", &["install", "claude"], &[]);
+    let (ok, out) = f.say("alice", &["run", "claude", "--model", "deepseek"], &[PASSWORD]);
+    assert!(!ok && out.contains("deepseek cannot be loaded on gaming-pc now"), "{out}");
+    assert!(f.ok("alice", &["run", "claude", "--", "say", "hi"], &[PASSWORD]).contains("Using qwen4"));
+    assert!(f.ok("alice", &["limit", "80", "--ram", "off"], &[]).contains("at most 80% in use"));
+    let limits = f.ok("alice", &["limit"], &[]);
+    assert!(
+        limits.contains("Graphics memory: at most 80%") && limits.contains("RAM:             no limit"),
+        "{limits}"
+    );
 }
 
 #[test]
@@ -707,6 +779,7 @@ fn a_gateway_beside_the_pc() {
     let mut config: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     let watch = format!("while cat '{}'; do sleep 1; done", says.display());
     config["remote"] = json!({"watch": ["sh", "-c", watch]});
+    config["owner"]["show_presence"] = true.into();
     files::write(&path, config.to_string().as_bytes()).unwrap();
     let say = |text: &str| files::write(&says, format!("{text}\n").as_bytes()).unwrap();
     say("NVIDIA GeForce RTX 4321, 24564, 1000, 0, person, free");

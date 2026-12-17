@@ -1,4 +1,4 @@
-//! The user's program: runs Claude Code, opencode or Codex with a model on a PC they trust.
+//! The user's program: runs Claude Code, opencode, Codex or pi with a model on a PC they trust.
 
 mod account;
 mod agent;
@@ -36,7 +36,7 @@ use std::{path::PathBuf, sync::Arc};
 const USAGE: &str = "
 Start
   spr                           the menu: choose a PC and start
-  spr run claude|opencode|codex [options] [FOLDER] [-- ARGUMENTS FOR THE TOOL]
+  spr run claude|opencode|codex|pi [options] [FOLDER] [-- ARGUMENTS FOR THE TOOL]
                                 start without the menu, in FOLDER (default: here)
 
 Your PCs
@@ -46,6 +46,9 @@ Your PCs
                                 measure how fast its models write; with --contexts also how
                                 they do with longer contexts (takes a while)
   spr keep [MINUTES]            how long a PC over SSH keeps the model loaded after you stop
+  spr limit [PERCENT|off] [--vram PERCENT|off] [--ram PERCENT|off]
+                                how much of a PC's memory may be in use, such as 80; models
+                                that would take more cannot be started
 
 Servers and your computers
   spr join INVITE               join a server with the invite you were sent
@@ -54,7 +57,7 @@ Servers and your computers
   spr computers [remove NAME]   your computers; remove one that you lost
 
 This computer
-  spr install claude|opencode|codex   download a tool
+  spr install claude|opencode|codex|pi   download a tool
   spr update                    update the tools you have
   spr doctor                    check, and repair, what the sandbox needs
   spr passwd                    change your password
@@ -71,7 +74,7 @@ Options of spr run (without any: in the sandbox, no internet, encrypted history)
   --context LENGTH              such as 64K or 256K (default: what is recommended there)
   --approve HOW                 manual, edits, plan, auto or bypass: what it may do without
                                 asking (opencode: manual or bypass; codex: bypass in the sandbox,
-                                manual, edits or bypass without it)
+                                manual, edits or bypass without it; pi: always bypass)
   --read-only                   it cannot change any file at all
   --internet                    it can reach public websites; it sees no files of yours but the folder
   --no-sandbox                  internet, all your files, and its chats are not encrypted
@@ -188,6 +191,24 @@ async fn main_async(args: Vec<String>) -> Result<i32> {
             println!("PCs over SSH keep the model loaded for {} minutes after you stop.", config::keep_minutes());
             println!("Other PCs decide that themselves (idle_stop_minutes).");
         }
+        "limit" => {
+            let (vram, ram) = (args.opt_value_from_fn("--vram", percent)?, args.opt_value_from_fn("--ram", percent)?);
+            let both: Option<Option<u8>> = args.opt_free_from_fn(percent)?;
+            finish(args)?;
+            let mut last = config::last();
+            let before = last.limits;
+            last.limits.vram_pct = vram.or(both).unwrap_or(before.vram_pct);
+            last.limits.ram_pct = ram.or(both).unwrap_or(before.ram_pct);
+            if last.limits != before {
+                config::remember(&last);
+            }
+            let show = |p: Option<u8>| p.map_or("no limit".into(), |p| format!("at most {p}% in use"));
+            println!("Graphics memory: {}", show(last.limits.vram_pct));
+            println!("RAM:             {}", show(last.limits.ram_pct));
+            println!(
+                "This is yours, for every PC. The owner of a PC can set a limit there, too; the stricter one counts."
+            );
+        }
         "install" => {
             let tool: tools::Tool = args.free_from_str::<String>().unwrap_or_else(|_| usage()).parse()?;
             finish(args)?;
@@ -212,6 +233,15 @@ async fn main_async(args: Vec<String>) -> Result<i32> {
         _ => usage(),
     }
     Ok(0)
+}
+
+/// "80", "80%" or "off".
+fn percent(text: &str) -> Result<Option<u8>> {
+    if text == "off" {
+        return Ok(None);
+    }
+    let number = text.trim_end_matches('%').parse().ok().filter(|p| (1..=100).contains(p));
+    number.map(Some).with_context(|| format!("not a percentage from 1 to 100, or off: {text}"))
 }
 
 /// The NAME in "leave NAME", if that is there.
@@ -404,6 +434,15 @@ mod tests {
             (Mode::Sandbox { read_only: false, internet: false }, Chat::Last, &["-x".to_string()][..])
         );
         assert_eq!(o.ssh.unwrap().host, "alice@192.0.2.1");
+    }
+
+    #[test]
+    fn limits_are_percentages() {
+        assert_eq!(
+            (percent("80").unwrap(), percent("75%").unwrap(), percent("off").unwrap()),
+            (Some(80), Some(75), None)
+        );
+        assert!(["0", "101", "-5", "", "most"].iter().all(|p| percent(p).is_err()));
     }
 
     #[test]

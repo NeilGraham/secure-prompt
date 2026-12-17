@@ -11,7 +11,7 @@
 | The agent leaking data | No network except a local proxy to the model; see below |
 | One user learning about another's prompts | Each prompt starts with a secret tag per user, so engines never reuse one user's cache for another. Requests keep only known fields, so options that reach into the cache never arrive, and cache and timing figures are removed from replies |
 | A lost computer | Chats and the computer's key are encrypted (XChaCha20-Poly1305, key wrapped with Argon2id). Chats are in memory while in use. The user, from another computer, or the owner can remove it; that also cancels codes it made |
-| Records on the model owner's side | No prompts, replies, logins, requests, addresses or token counts are written. The account file has what the rules above need (see the [user guide](user-guide.md#where-your-data-is)) |
+| Records on the model owner's side | No prompts, replies, logins, requests, addresses or token counts are written. While a model answers, people with access to that PC see how many requests it is answering, and not whose. The account file has what the rules above need (see the [user guide](user-guide.md#where-your-data-is)) |
 
 ## The sandbox
 - **Linux, and WSL2 on Windows:** bubblewrap with its own network, process and IPC namespaces; a read-only system; only the project folder writable;
@@ -30,7 +30,7 @@ common tools, because a web page could talk the agent into sending out what it c
 `spr doctor` tries the known ways out and must report PASS.
 
 ## The tools
-`spr` downloads Claude Code, opencode and Codex only when you say so, over HTTPS from their makers, and compares them with the checksums published
+`spr` downloads Claude Code, opencode, Codex and pi only when you say so, over HTTPS from their makers, and compares them with the checksums published
 there. Their own updating is off. opencode's search program (ripgrep) is fetched by opencode itself at that moment. An agent in the sandbox can
 change none of these files, so it cannot plant something that runs later outside.
 
@@ -39,6 +39,7 @@ change none of these files, so it cannot plant something that runs later outside
 - **What the agent reads.** Without internet it can read most of your files, though not SSH keys. What it reads goes to the model PC, and nowhere else.
 - **The project, with internet.** What is in the project folder can be sent to any website, by mistake or by a trick.
 - **Files the agent writes in your project.** If it plants something harmful there and you run it outside the sandbox, the sandbox can't help.
+- **pi without the sandbox.** It has no way to ask before it changes a file or runs a command, so it never does. In the sandbox that makes no difference.
 - **Agents without the sandbox.** They can do what you can, and their chats are not encrypted.
 - **Who connects when.** Your network, such as Tailscale or an internet provider, sees that, but not the content.
 

@@ -12,6 +12,7 @@ mod paint;
 
 use crate::{
     account::{self, Account},
+    chats::{self, Found},
     config, doctor, pcs, run,
     sandbox::{self, Problem},
     server::{self, Server},
@@ -20,9 +21,9 @@ use crate::{
     vault::WrongPassword,
 };
 use anyhow::{Result, anyhow};
-use app::{App, Ask, Do, Field, Page, Why, choose};
+use app::{App, Ask, Do, Field, Page, Picked, Why, choose};
 use crossterm::event::{self, Event as TermEvent, KeyCode, KeyEventKind, KeyModifiers};
-use fleet_common::{api::Invite, sign};
+use fleet_common::{api::Invite, sign, unix_now};
 use paint::Screen;
 use pcs::{Pc, State};
 use std::{
@@ -49,6 +50,7 @@ enum Event {
     Installed(Result<Installed>),
     Updated(Result<Vec<String>>),
     Woken(Result<Pc>),
+    Chats(Result<Vec<Found>>),
     /// The terminal is gone, or the system shuts down.
     #[cfg_attr(windows, allow(dead_code))]
     End,
@@ -61,6 +63,7 @@ enum Goal {
     Setup,
     Start,
     CheckSandbox,
+    ReadChats,
 }
 
 struct Menu {
@@ -176,6 +179,10 @@ impl Menu {
                         self.app.toggle_reveal();
                         None
                     }
+                    KeyCode::Char('a') => {
+                        self.app.toggle_here();
+                        None
+                    }
                     _ => None,
                 },
                 TermEvent::Key(k) => self.app.key(k.code),
@@ -279,6 +286,10 @@ impl Menu {
                 self.goal = Goal::Start;
                 return self.next();
             }
+            Do::ReadChats => {
+                self.goal = Goal::ReadChats;
+                return self.next();
+            }
             Do::CheckSandbox => {
                 (self.goal, self.sandbox_ready) = (Goal::CheckSandbox, false);
                 return self.next();
@@ -322,6 +333,20 @@ impl Menu {
     /// The next thing needed for what the user wants, or the thing itself.
     fn next(&mut self) -> Option<Then> {
         if self.goal == Goal::None {
+            return None;
+        }
+        if self.goal == Goal::ReadChats {
+            let Some(account) = self.account.clone() else {
+                self.password_page(Why::Starting); // they are encrypted
+                return None;
+            };
+            self.goal = Goal::None;
+            let own = self.app.open && self.app.my_settings;
+            self.app.busy("Reading your chats", "", true);
+            self.work(async move {
+                let found = tokio::task::spawn_blocking(move || chats::find(&account.vault, own)).await;
+                Event::Chats(found.unwrap_or_else(|e| Err(anyhow!(e))))
+            });
             return None;
         }
         let secure = !self.app.open || self.goal != Goal::Start;
@@ -473,6 +498,11 @@ impl Menu {
                 self.app.page = Page::Tell { good: true, title: "Your tools are up to date".into(), text };
             }
             Event::Updated(Err(e)) => self.failed("The tools could not be updated", e),
+            Event::Chats(Ok(found)) => {
+                (self.app.chats, self.app.now) = (found, unix_now());
+                self.app.page = Page::Chats { typed: Field::default(), at: 0, here: false, preview: false };
+            }
+            Event::Chats(Err(e)) => self.failed("Your chats could not be read", e),
             Event::Woken(Ok(pc)) => {
                 if let Some(known) = self.app.pcs.iter_mut().flatten().find(|p| p.name == pc.name) {
                     *known = pc;
@@ -541,7 +571,7 @@ impl Menu {
         let options = self.app.options();
         let (tool, secure) = (options.tool, options.mode.sandboxed());
         let result = run::run(options, Ssh::default(), self.account.clone()).await;
-        self.app.resume = true; // what one wants after coming back, most of the time
+        self.app.chat = Picked::Last; // what one wants after coming back, most of the time
         match result {
             Ok(_) if secure => {
                 self.app.say(true, format!("{} has ended. Your chat is stored encrypted.", tool.title()))

@@ -89,6 +89,14 @@ impl Tree {
         }
     }
 
+    /// Every file with the time it changed.
+    pub fn files(&self) -> impl Iterator<Item = (&Path, u64, &[u8])> {
+        self.0.iter().filter_map(|(path, e)| match &e.kind {
+            Kind::File { data, .. } => Some((&**path, e.modified, &data[..])),
+            _ => None,
+        })
+    }
+
     pub fn remove(&mut self, dir: &str) {
         self.0.retain(|path, _| !path.starts_with(dir));
     }

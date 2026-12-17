@@ -1,16 +1,16 @@
-
   Secure Prompt 1.0.0  ·  alice
 
     PC        ✓ ● gaming-pc  1 of 5
     Model     ✓ qwen4
 
-    Tool      ✓ Claude Code    opencode
+    Tool      ✓ Claude Code    opencode    Codex
     Folder      /home/alice/code/website
-    Chat      ✓ New    Continue
 
   ❯ Sandbox     On  ✓ ▲ Off
     Settings  ✓ Separate    My own
     Approval  ✓ Manual    Accept edits    Plan    Auto    Bypass
+
+    Chat      ✓ New    Your chats →
 
   ── Sandbox ─────────────────────────────────────────────────────────────────
   It can reach the internet, and read, change and delete everything that you

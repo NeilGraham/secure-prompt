@@ -1,16 +1,16 @@
-
   Secure Prompt 1.0.0  ·  alice
 
   ❯ PC        ◓ Looking for your PCs
 
-    Tool      ✓ Claude Code    opencode
+    Tool      ✓ Claude Code    opencode    Codex
     Folder      /home/alice/code/website
-    Chat      ✓ New    Continue
 
     Sandbox   ✓ On    Off
     Edits     ✓ This folder    Nothing
     Internet  ✓ Off    On
     Approval    Manual    Accept edits    Plan    Auto  ✓ Bypass
+
+    Chat      ✓ New    Your chats →
 
   ── PC ──────────────────────────────────────────────────────────────────────
 

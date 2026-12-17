@@ -1,12 +1,14 @@
-//! The user's program: runs Claude Code or opencode with a model on a PC they trust.
+//! The user's program: runs Claude Code, opencode or Codex with a model on a PC they trust.
 
 mod account;
 mod agent;
 mod archive;
 mod bench;
+mod chats;
 mod config;
 mod doctor;
 mod internet;
+mod models;
 mod pcs;
 mod proxy;
 mod run;
@@ -21,6 +23,7 @@ mod ui;
 mod usage;
 mod vault;
 
+use agent::Chat;
 use anyhow::{Context, Result, bail, ensure};
 use config::SshPc;
 use fleet_common::{VERSION, api::Invite, printable};
@@ -33,13 +36,15 @@ use std::{path::PathBuf, sync::Arc};
 const USAGE: &str = "
 Start
   spr                           the menu: choose a PC and start
-  spr run claude|opencode [options] [FOLDER] [-- ARGUMENTS FOR THE TOOL]
+  spr run claude|opencode|codex [options] [FOLDER] [-- ARGUMENTS FOR THE TOOL]
                                 start without the menu, in FOLDER (default: here)
 
 Your PCs
   spr status                    your PCs and what they are doing
   spr wake NAME                 turn a PC on
-  spr bench NAME                measure how fast each of its models writes
+  spr bench NAME [--contexts] [--model NAME]
+                                measure how fast its models write; with --contexts also how
+                                they do with longer contexts (takes a while)
   spr keep [MINUTES]            how long a PC over SSH keeps the model loaded after you stop
 
 Servers and your computers
@@ -49,7 +54,7 @@ Servers and your computers
   spr computers [remove NAME]   your computers; remove one that you lost
 
 This computer
-  spr install claude|opencode   download a tool
+  spr install claude|opencode|codex   download a tool
   spr update                    update the tools you have
   spr doctor                    check, and repair, what the sandbox needs
   spr passwd                    change your password
@@ -60,10 +65,13 @@ This computer
 
 Options of spr run (without any: in the sandbox, no internet, encrypted history)
   --continue                    go on with the last chat in that folder
+  --resume ID                   go on with this one (the menu lists them all)
   --pc NAME                     use this PC (default: the best one now)
   --model NAME                  if the PC has more than one model
+  --context LENGTH              such as 64K or 256K (default: what is recommended there)
   --approve HOW                 manual, edits, plan, auto or bypass: what it may do without
-                                asking (opencode: manual or bypass)
+                                asking (opencode: manual or bypass; codex: bypass in the sandbox,
+                                manual, edits or bypass without it)
   --read-only                   it cannot change any file at all
   --internet                    it can reach public websites; it sees no files of yours but the folder
   --no-sandbox                  internet, all your files, and its chats are not encrypted
@@ -158,10 +166,12 @@ async fn main_async(args: Vec<String>) -> Result<i32> {
             println!("Password changed on this computer.");
         }
         "bench" => {
+            let (model, contexts) = (args.opt_value_from_str("--model")?, args.contains("--contexts"));
             let name: String = args.free_from_str().unwrap_or_else(|_| usage());
             finish(args)?;
             let (servers, direct) = reachable()?;
-            bench::run(pcs::choose(Some(&name), &servers, &direct, &Ssh::default()).await?).await?;
+            let pc = pcs::choose(Some(&name), &servers, &direct, &Ssh::default()).await?;
+            bench::run(pc, model, contexts).await?;
         }
         "wake" => {
             let name: String = args.free_from_str().unwrap_or_else(|_| usage());
@@ -220,7 +230,7 @@ fn finish(args: Arguments) -> Result<()> {
     Ok(())
 }
 
-fn run_options(args: &mut Arguments, mut extra: Vec<String>) -> Result<(Options, Ssh)> {
+fn run_options(args: &mut Arguments, extra: Vec<String>) -> Result<(Options, Ssh)> {
     let my_settings = args.contains("--my-settings");
     let (read_only, internet) = (args.contains("--read-only"), args.contains("--internet"));
     let mode = match args.contains("--no-sandbox") {
@@ -229,20 +239,40 @@ fn run_options(args: &mut Arguments, mut extra: Vec<String>) -> Result<(Options,
         false => Mode::Sandbox { read_only, internet },
     };
     ensure!(!mode.sandboxed() || !my_settings, "--my-settings works only with --no-sandbox");
-    if args.contains("--continue") {
-        extra.insert(0, "--continue".into());
-    }
+    let chat = match (args.contains("--continue"), args.opt_value_from_str::<_, String>("--resume")?) {
+        (true, None) => Chat::Last,
+        (false, Some(id)) => Chat::one(&id)?,
+        (false, None) => Chat::New,
+        (true, Some(_)) => bail!("--continue and --resume do not go together"),
+    };
     let host: Option<String> = args.opt_value_from_str("--ssh")?;
     let mac = args.opt_value_from_str("--mac")?;
     let ssh = args.opt_value_from_str("--ssh-program")?.map_or_else(Ssh::default, Ssh);
     let pc = args.opt_value_from_str("--pc")?;
     let model = args.opt_value_from_str("--model")?;
+    let context = args.opt_value_from_str::<_, String>("--context")?;
+    let context =
+        context.map(|c| models::read_context(&c).with_context(|| format!("not a context length: {c}"))).transpose()?;
     let approval = args.opt_value_from_str::<_, String>("--approve")?.map(|a| a.parse()).transpose()?;
     let tool = args.free_from_str::<String>().unwrap_or_else(|_| usage()).parse()?;
     let dir = args.opt_free_from_str::<String>()?.unwrap_or(".".into());
     ensure!(!dir.starts_with('-'), "not understood: {dir}");
     let dir = std::path::absolute(PathBuf::from(dir))?;
-    Ok((Options { tool, mode, pc, ssh: host.map(|host| SshPc { host, mac }), model, approval, dir, extra }, ssh))
+    Ok((
+        Options {
+            tool,
+            mode,
+            pc,
+            ssh: host.map(|host| SshPc { host, mac }),
+            model,
+            context,
+            approval,
+            dir,
+            chat,
+            extra,
+        },
+        ssh,
+    ))
 }
 
 /// The servers' PCs need the password; those over SSH do not.
@@ -370,8 +400,8 @@ mod tests {
         assert_eq!(parse("claude --approve bypass").unwrap().approval, Some(agent::Approval::Bypass));
         let o = parse("opencode --continue --ssh alice@192.0.2.1 --mac 02:00:00:00:00:01").unwrap();
         assert_eq!(
-            (o.mode, &o.extra[..]),
-            (Mode::Sandbox { read_only: false, internet: false }, &["--continue".to_string(), "-x".into()][..])
+            (o.mode, o.chat, &o.extra[..]),
+            (Mode::Sandbox { read_only: false, internet: false }, Chat::Last, &["-x".to_string()][..])
         );
         assert_eq!(o.ssh.unwrap().host, "alice@192.0.2.1");
     }
@@ -385,6 +415,8 @@ mod tests {
             "claude . extra",
             "claude --pc",
             "claude --approve all",
+            "claude --resume ../x",
+            "codex --approve plan --resume a --continue",
             "claude --no-sandbox --read-only",
         ] {
             assert!(parse(line).is_err(), "{line}");

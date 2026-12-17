@@ -4,13 +4,14 @@
     PC        ✓ ● gaming-pc    ○ office-pc    ■ studio    · attic    × old-laptop
     Model     ✓ qwen4
 
-    Tool      ✓ Claude Code    opencode
+    Tool      ✓ Claude Code    opencode    Codex
     Folder      /home/alice/code/website
-    Chat      ✓ New    Continue
 
     Sandbox     On  ✓ ▲ Off
     Settings  ✓ Separate    My own
   ❯ Approval    Manual    Accept edits    Plan    Auto  ✓ Bypass
+
+    Chat      ✓ New    Your chats →
 
   ── Approval ────────────────────────────────────────────────────────────────────────────────────────────────
   It never asks, and can change or delete any of your files.

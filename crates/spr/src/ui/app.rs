@@ -3,8 +3,10 @@
 
 use super::paint::Look;
 use crate::{
-    agent::Approval,
+    agent::{Approval, Chat},
+    chats::{Found, Place},
     config::{self, Last, Login},
+    models,
     pcs::{Pc, State, Way},
     run::{Mode, Options},
     term::MIN_PASSWORD,
@@ -70,6 +72,15 @@ pub enum Page {
         found: Vec<String>,
         at: usize,
     },
+    /// The chats on this computer.
+    Chats {
+        typed: Field,
+        at: usize,
+        /// Only those in the chosen folder.
+        here: bool,
+        /// Show what was said last in the one pointed at.
+        preview: bool,
+    },
     More {
         at: usize,
     },
@@ -129,6 +140,8 @@ pub enum Do {
     ChangePassword(String),
     /// Start the chosen tool, after whatever is needed for that.
     Start,
+    /// Look through the chats on this computer.
+    ReadChats,
     Install,
     /// Run the command that repairs the sandbox.
     Fix,
@@ -145,6 +158,9 @@ pub enum Do {
 pub enum Row {
     Pc,
     Model,
+    /// Only where there is something to choose.
+    Quant,
+    Context,
     Tool,
     Sandbox,
     /// What the sandbox lets through; only with one.
@@ -155,6 +171,15 @@ pub enum Row {
     Approval,
     Folder,
     Chat,
+}
+
+/// The chat to start with.
+#[derive(Clone, Debug)]
+pub enum Picked {
+    New,
+    /// The last one in the folder.
+    Last,
+    One(Box<Found>),
 }
 
 pub struct App {
@@ -171,8 +196,11 @@ pub struct App {
     pub trouble: Option<String>,
     /// The chosen PC's name.
     pub pc: String,
-    /// The model wanted, where the PC has it.
+    /// The model wanted, where the PC has it, and its quantization.
     pub model: String,
+    pub quant: String,
+    /// None: what is recommended.
+    pub context: Option<u64>,
     pub tool: Tool,
     /// No sandbox. Each start of spr proposes one, without internet.
     pub open: bool,
@@ -183,7 +211,11 @@ pub struct App {
     pub approvals: [Option<Approval>; 2],
     pub keep_minutes: u32,
     pub folder: PathBuf,
-    pub resume: bool,
+    pub chat: Picked,
+    /// All of them, once they were read.
+    pub chats: Vec<Found>,
+    /// When that was, in Unix seconds.
+    pub now: i64,
     pub row: Row,
     /// "You are alice on home. ", while joining.
     pub welcome: String,
@@ -207,6 +239,8 @@ impl App {
             trouble: None,
             pc: last.pc,
             model: last.model,
+            quant: last.quant,
+            context: last.context,
             tool: last.tool.parse().unwrap_or(Tool::Claude),
             open: false,
             read_only: false,
@@ -215,7 +249,9 @@ impl App {
             approvals: [last.approval.parse().ok(), None],
             keep_minutes: last.keep_minutes.unwrap_or(config::KEEP_MINUTES),
             folder,
-            resume: false,
+            chat: Picked::New,
+            chats: vec![],
+            now: 0,
             row: Row::Pc,
             welcome: String::new(),
             steps: vec![],
@@ -228,6 +264,8 @@ impl App {
         Last {
             pc: self.pc.clone(),
             model: self.model.clone(),
+            quant: self.quant.clone(),
+            context: self.context,
             tool: self.tool.name().into(),
             approval: self.approvals[0].map_or("", Approval::name).into(),
             keep_minutes: Some(self.keep_minutes),
@@ -241,9 +279,15 @@ impl App {
             approval: Some(self.approval()),
             pc: Some(self.pc.clone()),
             ssh: None,
-            model: self.models().get(self.model_at()).map(|m| m.name.clone()),
+            model: self.form().map(|m| m.name.clone()),
+            context: self.form().map(|_| self.context_length()).filter(|c| *c > 0),
             dir: self.folder.clone(),
-            extra: if self.resume { vec!["--continue".into()] } else { vec![] },
+            chat: match self.chat() {
+                Picked::New => Chat::New,
+                Picked::Last => Chat::Last,
+                Picked::One(found) => found.chat,
+            },
+            extra: vec![],
         }
     }
 
@@ -299,9 +343,90 @@ impl App {
         self.chosen().map_or(&[], |p| &p.models)
     }
 
-    /// Which of them is chosen: the one wanted, else the usual one.
-    pub fn model_at(&self) -> usize {
-        self.models().iter().position(|m| m.name == self.model).unwrap_or(0)
+    /// One entry for each model and quantization, and which of them is chosen: the one
+    /// wanted, else the usual one.
+    pub fn kinds(&self) -> (Vec<&Model>, usize) {
+        let kinds = models::kinds(self.models());
+        let named = |m: &&Model| models::family(m) == self.model;
+        let at = kinds.iter().position(|m| named(m) && m.quant == self.quant).or(kinds.iter().position(named));
+        (kinds, at.unwrap_or(0))
+    }
+
+    pub fn kind(&self) -> Option<&Model> {
+        let (kinds, at) = self.kinds();
+        kinds.get(at).copied()
+    }
+
+    /// One entry for each model.
+    pub fn families(&self) -> Vec<&Model> {
+        let mut all = self.kinds().0;
+        all.dedup_by_key(|m| models::family(m).to_string());
+        all
+    }
+
+    /// The quantizations of the chosen model.
+    pub fn quants(&self) -> Vec<&Model> {
+        let family = self.kind().map(models::family);
+        self.kinds().0.into_iter().filter(|m| Some(models::family(m)) == family).collect()
+    }
+
+    /// The entries for the chosen model and quantization.
+    pub fn forms(&self) -> Vec<&Model> {
+        self.kind().map_or(vec![], |kind| models::forms(self.models(), kind))
+    }
+
+    /// The context to use.
+    pub fn context_length(&self) -> u64 {
+        let forms = self.forms();
+        let most = forms.last().map_or(0, |m| m.context);
+        self.context.unwrap_or_else(|| models::recommended(&forms)).min(most)
+    }
+
+    /// The entry that will be loaded.
+    pub fn form(&self) -> Option<&Model> {
+        models::form_for(&self.forms(), self.context_length())
+    }
+
+    /// The chat that was picked, as long as the settings are those it was made with.
+    pub fn chat(&self) -> Picked {
+        match &self.chat {
+            Picked::One(found)
+                if found.tool != self.tool || found.folder != self.folder || found.place != self.place() =>
+            {
+                Picked::New
+            }
+            other => other.clone(),
+        }
+    }
+
+    fn place(&self) -> Place {
+        match (self.open, self.my_settings) {
+            (false, _) => Place::Sandbox,
+            (true, false) => Place::Separate,
+            (true, true) => Place::Own,
+        }
+    }
+
+    /// The chats that fit what was typed, and the one pointed at.
+    pub fn fitting(&self, typed: &str, here: bool) -> Vec<&Found> {
+        let words: Vec<String> = typed.to_lowercase().split_whitespace().map(Into::into).collect();
+        let fits = |c: &&Found| {
+            let text = format!("{} {} {} {}", c.title, c.folder.display(), c.branch, c.tool.title()).to_lowercase();
+            (!here || c.folder == self.folder) && words.iter().all(|w| text.contains(w))
+        };
+        self.chats.iter().filter(fits).collect()
+    }
+
+    /// Goes on with a chat: with its tool, in its folder, and in or out of the sandbox.
+    fn take_chat(&mut self, found: Found) {
+        if !found.folder.is_dir() {
+            self.note = Some((false, format!("Its folder is not there any more: {}", found.folder.display())));
+            return;
+        }
+        (self.tool, self.folder) = (found.tool, found.folder.clone());
+        (self.open, self.my_settings) = (found.place != Place::Sandbox, found.place == Place::Own);
+        (self.page, self.row, self.note) = (Page::Main, Row::Chat, None);
+        self.chat = Picked::One(Box::new(found));
     }
 
     /// New states of the PCs. A choice is made only if there is none yet.
@@ -316,9 +441,12 @@ impl App {
 
     pub fn rows(&self) -> Vec<Row> {
         let model = (!self.models().is_empty()).then_some(Row::Model);
-        let rows = [Row::Pc].into_iter().chain(model).chain([Row::Tool, Row::Folder, Row::Chat, Row::Sandbox]);
+        let quant = (self.quants().len() > 1).then_some(Row::Quant);
+        let context = (models::contexts(&self.forms()).len() > 1).then_some(Row::Context);
+        let rows = [Row::Pc].into_iter().chain(model).chain(quant).chain(context);
+        let rows = rows.chain([Row::Tool, Row::Folder, Row::Sandbox]);
         let more = if self.open { vec![Row::Settings] } else { vec![Row::Edits, Row::Internet] };
-        rows.chain(more).chain([Row::Approval]).collect()
+        rows.chain(more).chain([Row::Approval, Row::Chat]).collect()
     }
 
     pub fn paste(&mut self, text: &str) {
@@ -326,7 +454,7 @@ impl App {
         let text: String = text.chars().filter(|c| !c.is_control()).collect();
         match &mut self.page {
             Page::Invite { typed, .. } => typed.0 += text.trim(),
-            Page::Password { typed, .. } | Page::Folder { typed, .. } => typed.0 += &text,
+            Page::Password { typed, .. } | Page::Folder { typed, .. } | Page::Chats { typed, .. } => typed.0 += &text,
             Page::Choose { first, second, repeat, .. } => if *repeat { second } else { first }.0 += &text,
             _ => {}
         }
@@ -399,14 +527,15 @@ impl App {
             },
             Page::Main => return self.main_key(key),
             Page::Models { at } => {
-                let (at, count) = (*at, self.models().len().max(1));
+                let at = *at;
+                let count = self.kinds().0.len().max(1);
                 self.page = match key {
                     KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => Page::Models { at: (at + 1) % count },
                     KeyCode::Up | KeyCode::Char('k') | KeyCode::BackTab => {
                         Page::Models { at: (at + count - 1) % count }
                     }
                     KeyCode::Enter => {
-                        self.take_model(at);
+                        self.take_kind(at);
                         Page::Main
                     }
                     KeyCode::Esc | KeyCode::Char('q') => Page::Main,
@@ -450,6 +579,7 @@ impl App {
                 }
                 *found = folders(&typed.0);
             }
+            Page::Chats { .. } => self.chats_key(key),
             Page::More { .. } => {
                 let count = self.more_items().len();
                 let Page::More { at } = &mut self.page else { return None };
@@ -497,11 +627,14 @@ impl App {
             KeyCode::Char('m') => self.turn(Row::Model),
             KeyCode::Char('s') => self.turn(Row::Sandbox),
             KeyCode::Char('t') => self.turn(Row::Tool),
-            KeyCode::Char('c') => self.turn(Row::Chat),
+            KeyCode::Char('c') => {
+                self.row = Row::Chat;
+                return Some(Do::ReadChats);
+            }
             KeyCode::Char('f') => self.turn(Row::Folder),
             KeyCode::Char('a') => self.turn(Row::Approval),
             KeyCode::Enter if self.row == Row::Folder => self.turn(Row::Folder),
-            KeyCode::Enter if self.row == Row::Model => self.page = Page::Models { at: self.model_at() },
+            KeyCode::Enter if self.row == Row::Model => self.page = Page::Models { at: self.kinds().1 },
             KeyCode::Enter => match self.chosen().map(|p| p.state) {
                 Some(State::InUse) => self.say(
                     false,
@@ -521,6 +654,7 @@ impl App {
                     KeyCode::Up | KeyCode::Char('k') | KeyCode::BackTab => {
                         self.row = rows[(at + rows.len() - 1) % rows.len()]
                     }
+                    KeyCode::Right | KeyCode::Char('l' | ' ') if self.row == Row::Chat => return Some(Do::ReadChats),
                     KeyCode::Right | KeyCode::Char('l' | ' ') => self.change(self.row, false),
                     KeyCode::Left | KeyCode::Char('h') => self.change(self.row, true),
                     _ => {}
@@ -530,10 +664,58 @@ impl App {
         None
     }
 
-    fn take_model(&mut self, at: usize) {
-        if let Some(model) = self.models().get(at).map(|m| m.name.clone()) {
-            self.model = model;
+    /// Keys in the list of chats. Letters search, so moving takes the arrows.
+    fn chats_key(&mut self, key: KeyCode) {
+        let Page::Chats { typed, at, here, preview } = &self.page else { return };
+        let (mut typed, mut at, here, mut preview) = (typed.clone(), *at, *here, *preview);
+        let count = self.fitting(&typed.0, here).len();
+        self.note = None;
+        match key {
+            KeyCode::Esc | KeyCode::Left if preview => preview = false,
+            KeyCode::Esc if !typed.0.is_empty() => (typed, at) = (Field::default(), 0),
+            KeyCode::Esc | KeyCode::Left => {
+                self.page = Page::Main;
+                return;
+            }
+            KeyCode::Enter => {
+                if let Some(found) = self.fitting(&typed.0, here).get(at).map(|c| (*c).clone()) {
+                    self.take_chat(found);
+                }
+                return;
+            }
+            KeyCode::Right => preview = count > 0,
+            KeyCode::Down => at = (at + 1).min(count.saturating_sub(1)),
+            KeyCode::Up => at = at.saturating_sub(1),
+            KeyCode::PageDown => at = (at + 8).min(count.saturating_sub(1)),
+            KeyCode::PageUp => at = at.saturating_sub(8),
+            KeyCode::Char(_) | KeyCode::Backspace if !preview => {
+                typed.key(key);
+                at = 0;
+            }
+            _ => {}
         }
+        self.page = Page::Chats { typed, at, here, preview };
+    }
+
+    /// Between the chats of all folders and those of this one.
+    pub fn toggle_here(&mut self) {
+        if let Page::Chats { here, at, preview, .. } = &mut self.page {
+            (*here, *at, *preview) = (!*here, 0, false);
+        }
+    }
+
+    /// Takes one of `kinds`.
+    fn take_kind(&mut self, at: usize) {
+        if let Some((model, quant)) = self.kinds().0.get(at).map(|m| (models::family(m).into(), m.quant.clone())) {
+            (self.model, self.quant) = (model, quant);
+            self.context = None; // what is recommended is different for each
+        }
+    }
+
+    /// The same, for an entry that is one of them.
+    fn take(&mut self, entry: &Model) {
+        let at = self.kinds().0.iter().position(|m| m.name == entry.name);
+        at.into_iter().for_each(|at| self.take_kind(at));
     }
 
     fn turn(&mut self, row: Row) {
@@ -553,14 +735,33 @@ impl App {
                     self.pc = names[step(at, names.len())].clone();
                 }
             }
-            Row::Model => self.take_model(step(self.model_at(), self.models().len().max(1))),
-            Row::Tool => self.tool = tools::ALL[(tools::ALL.iter().position(|t| *t == self.tool).unwrap_or(0) + 1) % 2],
+            Row::Model | Row::Quant => {
+                let all = if row == Row::Model { self.families() } else { self.quants() };
+                let same = |m: &&Model| match (row, self.kind()) {
+                    (Row::Model, Some(kind)) => models::family(m) == models::family(kind),
+                    (_, kind) => Some(*m) == kind,
+                };
+                let at = all.iter().position(same).unwrap_or(0);
+                if let Some(next) = all.get(step(at, all.len().max(1))).map(|m| (*m).clone()) {
+                    self.take(&next);
+                }
+            }
+            Row::Context => {
+                let (all, now) = (models::contexts(&self.forms()), self.context_length());
+                let at = all.iter().rposition(|c| *c <= now).unwrap_or(0);
+                let next = all.get(if back { at.saturating_sub(1) } else { at + 1 }).copied();
+                self.context = next.or(Some(now));
+            }
+            Row::Tool => {
+                let at = tools::ALL.iter().position(|t| *t == self.tool).unwrap_or(0);
+                self.tool = tools::ALL[step(at, tools::ALL.len())];
+            }
             Row::Sandbox => self.open = !self.open,
             Row::Edits => self.read_only = !self.read_only,
             Row::Internet => self.internet = !self.internet,
             Row::Settings => self.my_settings = !self.my_settings,
             Row::Approval => self.turn_approval(back),
-            Row::Chat => self.resume = !self.resume,
+            Row::Chat => self.chat = Picked::New, // to the right are the others, which are read first
             Row::Folder => {
                 let typed = Field(with_end(&self.folder));
                 self.page = Page::Folder { found: folders(&typed.0), typed, at: 0 };
@@ -618,7 +819,7 @@ impl More {
     pub fn words(self, app: &App) -> (String, &'static str) {
         let (title, explanation) = match self {
             More::Sandbox => ("Check the sandbox", "Try the known ways out of it, and repair what is missing"),
-            More::Update => ("Update the tools", "Look for newer versions of Claude Code and opencode"),
+            More::Update => ("Update the tools", "Look for newer versions of Claude Code, opencode and Codex"),
             More::Password => ("Change your password", "It opens your encrypted history on this computer"),
             More::Servers => ("Servers and computers", "Use an invite, or add another computer of yours"),
             More::Keep => {

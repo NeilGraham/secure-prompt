@@ -1,0 +1,9 @@
+  Secure Prompt 1.0.0  ·  alice
+
+  Go on with a chat  1 of 1
+  ❯ importer slow█
+
+  ❯ Why is the import so slow?
+    3 days ago · opencode · 62 KB · /home/alice/code/importer
+
+  Enter to go on · → preview · Ctrl+A only this folder · Esc back

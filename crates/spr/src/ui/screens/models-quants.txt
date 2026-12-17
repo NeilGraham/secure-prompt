@@ -1,0 +1,12 @@
+  Secure Prompt 1.0.0  ·  alice
+
+  Which model?
+  On gaming-pc. The speed was measured there, writing one answer.
+
+      qwen4       Q3_XXS    17 GB   160 tok/s   256K context
+  ❯ ✓ qwen4       Q4_XS     21 GB           ?   128K context
+
+  Qwen4 35B A3B by Alibaba, 35B parameters
+  Quick all-round coding; small edits, questions, scripts.
+
+  Enter to choose · ↑↓ to move · Esc to go back

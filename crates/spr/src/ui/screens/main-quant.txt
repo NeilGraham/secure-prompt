@@ -1,0 +1,23 @@
+  Secure Prompt 1.0.0  ·  alice
+
+    PC        ✓ ● gaming-pc  1 of 5
+    Model     ✓ qwen4
+  ❯ Quant       Q3_XXS  ✓ Q4_XS
+    Context     64K    96K  ✓ 128K
+    Tool      ✓ Claude Code    opencode    Codex
+    Folder      /home/alice/code/website
+    Sandbox   ✓ On    Off
+    Edits     ✓ This folder    Nothing
+    Internet  ✓ Off    On
+    Approval    Manual    Accept edits    Plan    Auto  ✓ Bypass
+    Chat      ✓ New    Your chats →
+
+  ── Quant ───────────────────────────────────────────────────────────────────
+  Name       Qwen4 35B A3B  by Alibaba
+  Size       35B parameters, quantized to Q4_XS, 21 GB
+  Speed      128K context
+  Good at    Quick all-round coding; small edits, questions, scripts.
+  ────────────────────────────────────────────────────────────────────────────
+  Claude Code will run on gaming-pc in a sandbox without internet.
+
+  Enter to start · ↑↓ move · ←→ change · ? more · q quit

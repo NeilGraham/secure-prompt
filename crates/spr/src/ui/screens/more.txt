@@ -1,4 +1,3 @@
-
   Secure Prompt 1.0.0  ·  alice
 
   What else?
@@ -10,7 +9,7 @@
        Try the known ways out of it, and repair what is missing
 
     3. Update the tools
-       Look for newer versions of Claude Code and opencode
+       Look for newer versions of Claude Code, opencode and Codex
 
     4. Change your password
        It opens your encrypted history on this computer

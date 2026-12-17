@@ -1,4 +1,4 @@
-//! How Claude Code and opencode are told to use the model, in each mode.
+//! How Claude Code, opencode and Codex are told to use the model, in each mode.
 
 use crate::{config, run::Mode, tools::Tool};
 use anyhow::{Context, Result};
@@ -48,6 +48,10 @@ impl Approval {
             (Tool::Claude, _) => &[Self::Manual, Self::Edits, Self::Plan, Self::Auto, Self::Bypass],
             (Tool::Opencode, Mode::Open { my_settings: true }) => &[Self::Own, Self::Manual, Self::Bypass],
             (Tool::Opencode, _) => &[Self::Manual, Self::Bypass],
+            // It asks only when its own sandbox stops it, and that does not work inside ours.
+            (Tool::Codex, Mode::Sandbox { .. }) => &[Self::Bypass],
+            (Tool::Codex, Mode::Open { my_settings: true }) => &[Self::Own, Self::Manual, Self::Edits, Self::Bypass],
+            (Tool::Codex, _) => &[Self::Manual, Self::Edits, Self::Bypass],
         }
     }
 
@@ -99,6 +103,39 @@ impl Approval {
     }
 }
 
+/// Which chat to go on with.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Chat {
+    #[default]
+    New,
+    /// The last one in the folder.
+    Last,
+    One(String),
+}
+
+impl Chat {
+    /// The name of a chat comes from files that an agent wrote, and goes into a command.
+    pub fn one(id: &str) -> Result<Self> {
+        let plain = id.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && id.len() <= 100
+            && id.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c));
+        anyhow::ensure!(plain, "that is not the ID of a chat: {id:.40?}");
+        Ok(Self::One(id.into()))
+    }
+
+    pub fn args(&self, tool: Tool) -> Vec<String> {
+        let args = match (self, tool) {
+            (Self::New, _) => vec![],
+            (Self::Last, Tool::Codex) => vec!["resume", "--last"],
+            (Self::Last, _) => vec!["--continue"],
+            (Self::One(id), Tool::Claude) => vec!["--resume", id],
+            (Self::One(id), Tool::Opencode) => vec!["--session", id],
+            (Self::One(id), Tool::Codex) => vec!["resume", id],
+        };
+        args.into_iter().map(Into::into).collect()
+    }
+}
+
 impl std::str::FromStr for Approval {
     type Err = anyhow::Error;
     fn from_str(s: &str) -> Result<Self> {
@@ -118,7 +155,8 @@ fn env_without(drop: impl Fn(&str) -> bool) -> Env {
 /// The user's environment minus anything that could route traffic elsewhere, carry
 /// real cloud credentials, or change what the agent does.
 pub fn clean_env() -> Env {
-    const PREFIXES: [&str; 8] = ["ANTHROPIC_", "OPENAI_", "CLAUDE", "OPENCODE", "AWS_", "GOOGLE_", "AZURE_", "GEMINI_"];
+    const PREFIXES: [&str; 9] =
+        ["ANTHROPIC_", "OPENAI_", "CODEX_", "CLAUDE", "OPENCODE", "AWS_", "GOOGLE_", "AZURE_", "GEMINI_"];
     const NAMES: [&str; 8] = [
         "GH_TOKEN",
         "GITHUB_TOKEN",
@@ -185,6 +223,89 @@ fn opencode_config(m: &Model) -> Value {
         "share": "disabled",
         "autoupdate": false,
     })
+}
+
+/// Codex' settings, each with its value as JSON, which TOML understands for these kinds.
+/// Everything that would contact OpenAI or GitHub, or stay running afterwards, is off.
+fn codex_settings(m: &Model, approval: Approval) -> Vec<(String, Value)> {
+    let mut all: Vec<(String, Value)> = [
+        ("model", json!(m.name)),
+        ("model_provider", json!("home")),
+        ("model_context_window", json!(m.context)),
+        ("model_providers.home.name", json!("Secure Prompt")),
+        ("model_providers.home.base_url", json!(format!("{}/v1", m.url))),
+        ("model_providers.home.env_key", json!(CODEX_KEY)),
+        ("model_providers.home.wire_api", json!("responses")),
+        ("web_search", json!("disabled")), // runs on OpenAI's servers
+        ("check_for_update_on_startup", json!(false)),
+        ("analytics.enabled", json!(false)),
+        ("feedback.enabled", json!(false)),
+    ]
+    .map(|(name, value)| (name.into(), value))
+    .into();
+    const OFF: [&str; 16] = [
+        "api_key_model_discovery",
+        "apps",
+        "auth_elicitation",
+        "browser_use",
+        "browser_use_external",
+        "computer_use",
+        "daemon_auto_start",
+        "daemon_updates",
+        "enable_request_compression",
+        "image_generation",
+        "in_app_browser",
+        "plugin_sharing",
+        "plugins",
+        "remote_plugin",
+        "skill_mcp_dependency_install",
+        "tool_suggest",
+    ];
+    all.extend(OFF.map(|f| (format!("features.{f}"), json!(false))));
+    let (policy, sandbox) = match approval {
+        Approval::Own => return all,
+        Approval::Bypass => ("never", "danger-full-access"),
+        Approval::Edits => ("on-request", "workspace-write"),
+        _ => ("on-request", "read-only"),
+    };
+    all.extend([("approval_policy".into(), json!(policy)), ("sandbox_mode".into(), json!(sandbox))]);
+    all
+}
+
+/// The variable with the key for our proxy.
+const CODEX_KEY: &str = "SPR_KEY";
+
+/// What Codex knows about its own models it has to be told about ours.
+fn codex_model(m: &Model) -> Value {
+    const ABOUT: &str = "You are Codex, a coding agent in the user's terminal. You and the user share one project folder.\n\n\
+        - Work until the task is done: look at the files first, make the change, then run or test it.\n\
+        - Change only what the task needs, in the style of the code around it. Never undo changes that are not yours.\n\
+        - Prefer `rg` for searching. Edit files with short scripts or here-documents in the shell.\n\
+        - Do not commit, push or delete unless the user asks for it.\n\
+        - Say shortly what you are doing while you work. End with what changed, how you checked it, and what is open. \
+        If something failed or was not checked, say so.";
+    json!({"models": [{
+        "slug": m.name, "display_name": m.name, "description": "On your PC", "base_instructions": ABOUT,
+        "context_window": m.context, "input_modalities": ["text"], "truncation_policy": {"mode": "tokens", "limit": 10000},
+        "shell_type": "unified_exec", "supports_parallel_tool_calls": true, "supports_reasoning_summaries": true,
+        "supported_reasoning_levels": [], "support_verbosity": false, "experimental_supported_tools": [],
+        "visibility": "list", "supported_in_api": true, "priority": 1,
+    }]})
+}
+
+/// Puts Codex' settings into a folder of its own.
+fn codex_folder(dir: &Path, m: &Model, mut settings: Vec<(String, Value)>) -> Result<Env> {
+    let catalog = dir.join("models.json");
+    write_json(&catalog, &codex_model(m))?;
+    settings.push(("model_catalog_json".into(), json!(catalog)));
+    let lines = settings.iter().map(|(name, value)| format!("{name} = {value}\n")).collect::<String>();
+    files::write(&dir.join("config.toml"), lines.as_bytes())?;
+    Ok(vec![pair("CODEX_HOME", dir), pair(CODEX_KEY, &m.key)])
+}
+
+fn codex_search(address: &str) -> Result<[(String, Value); 2]> {
+    let (command, args) = search_tool(address)?;
+    Ok([("mcp_servers.web.command".into(), json!(command)), ("mcp_servers.web.args".into(), json!(args))])
 }
 
 /// Keeps all of opencode's own files under one folder.
@@ -309,7 +430,14 @@ fn opencode_search(address: &str) -> Result<Value> {
 
 /// The sandbox: everything the agent keeps goes into `data`, which is sealed in the
 /// vault afterwards, except the folders in `NOT_KEPT`.
-pub fn secure(tool: Tool, m: &Model, approval: Approval, around: &Around, data: &Path) -> Result<Start> {
+pub fn secure(
+    tool: Tool,
+    m: &Model,
+    approval: Approval,
+    around: &Around,
+    project: &Path,
+    data: &Path,
+) -> Result<Start> {
     let (mut env, mut args) = (clean_env(), vec![]);
     if around.internet {
         let proxy = m.url.replacen("http://", &format!("http://spr:{}@", m.key), 1);
@@ -384,12 +512,23 @@ pub fn secure(tool: Tool, m: &Model, approval: Approval, around: &Around, data: 
             write_json(&data.join("config/opencode/opencode.json"), &config)?;
             env.extend(opencode_folders(data));
         }
+        Tool::Codex => {
+            let dir = data.join("codex");
+            files::create_dir(&dir)?;
+            let mut settings = codex_settings(m, approval);
+            settings.push((format!("projects.{}.trust_level", json!(project)), json!("trusted")));
+            if let Some(address) = &around.search {
+                settings.extend(codex_search(address)?);
+            }
+            env.extend(codex_folder(&dir, m, settings)?);
+            files::write(&dir.join("AGENTS.md"), around.told().as_bytes())?;
+        }
     }
     Ok(Start { env, args })
 }
 
 /// Folders in the session that are not worth keeping.
-pub const NOT_KEPT: [&str; 2] = ["tmp", "cache"];
+pub const NOT_KEPT: [&str; 4] = ["tmp", "cache", "codex/.tmp", "codex/shell_snapshots"];
 
 /// Without the sandbox: the internet, web search and all files. By default with settings and
 /// history of its own, kept by spr; or with the user's.
@@ -398,7 +537,12 @@ pub fn open(tool: Tool, m: &Model, my_settings: bool, approval: Approval, search
         n.starts_with("ANTHROPIC_")
             || ["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDECODE", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"]
                 .contains(&n)
-            || (!my_settings && (n == "CLAUDE_CONFIG_DIR" || n.starts_with("OPENCODE") || n.starts_with("XDG_")))
+            || n.starts_with("OPENAI_")
+            || (!my_settings
+                && (n == "CLAUDE_CONFIG_DIR"
+                    || n == "CODEX_HOME"
+                    || n.starts_with("OPENCODE")
+                    || n.starts_with("XDG_")))
     });
     // A proxy for the internet must not get the requests to ours.
     let direct = std::env::var("NO_PROXY").unwrap_or_default();
@@ -436,12 +580,26 @@ pub fn open(tool: Tool, m: &Model, my_settings: bool, approval: Approval, search
             }
             env.push(pair("OPENCODE_CONFIG_CONTENT", config.to_string()));
         }
+        Tool::Codex => {
+            let mut settings = codex_settings(m, approval);
+            if let Some(address) = search {
+                settings.extend(codex_search(address)?);
+            }
+            if my_settings {
+                // Given for this time only, on top of the user's own.
+                env.push(pair(CODEX_KEY, &m.key));
+                args.extend(settings.iter().flat_map(|(name, value)| ["-c".into(), format!("{name}={value}")]));
+            } else {
+                files::create_dir(&dir)?;
+                env.extend(codex_folder(&dir, m, settings)?);
+            }
+        }
     }
     Ok(Start { env, args })
 }
 
 /// What spr keeps without the sandbox.
-fn open_dir(tool: Tool) -> PathBuf {
+pub fn open_dir(tool: Tool) -> PathBuf {
     config::data_dir().join("open").join(tool.name())
 }
 
@@ -450,11 +608,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn going_on_with_a_chat() {
+        assert!(Chat::one("--dangerously").is_err() && Chat::one("a b").is_err() && Chat::one("").is_err());
+        let one = Chat::one("ses_1-a").unwrap();
+        assert_eq!(one.args(Tool::Opencode), ["--session", "ses_1-a"]);
+        assert_eq!(one.args(Tool::Codex), ["resume", "ses_1-a"]);
+        assert_eq!(Chat::Last.args(Tool::Claude), ["--continue"]);
+        assert!(Chat::New.args(Tool::Claude).is_empty());
+    }
+
+    #[test]
     fn secure_mode_hides_the_web_and_names_only_our_model() {
         let dir = files::temp_dir(&std::env::temp_dir(), "spr-test-").unwrap();
         let m = Model { url: "http://127.0.0.1:1".into(), key: "k".into(), name: "qwen4".into(), context: 4096 };
         let mut around = Around { read_only: false, internet: false, search: None };
-        let start = secure(Tool::Claude, &m, Approval::Auto, &around, &dir).unwrap();
+        let start = secure(Tool::Claude, &m, Approval::Auto, &around, "/p".as_ref(), &dir).unwrap();
         let get = |name: &str| start.env.iter().rev().find(|(n, _)| n == name).map(|(_, v)| v.to_str().unwrap());
         assert_eq!(get("ANTHROPIC_BASE_URL"), Some("http://127.0.0.1:1"));
         assert_eq!(get("ANTHROPIC_DEFAULT_OPUS_MODEL"), Some("qwen4"));
@@ -463,7 +631,7 @@ mod tests {
         assert!(told.contains("No internet") && told.contains("only the project folder can be changed"));
         assert!(start.args.contains(&told));
         around.read_only = true;
-        secure(Tool::Opencode, &m, Approval::Manual, &around, &dir).unwrap();
+        secure(Tool::Opencode, &m, Approval::Manual, &around, "/p".as_ref(), &dir).unwrap();
         let config = std::fs::read_to_string(dir.join("config/opencode/opencode.json")).unwrap();
         let config: Value = serde_json::from_str(&config).unwrap();
         assert_eq!(config["permission"]["edit"], "deny", "read-only");
@@ -472,7 +640,7 @@ mod tests {
         assert_eq!((&config["permission"]["webfetch"], &config["model"]), (&json!("deny"), &json!("home/qwen4")));
         // With the internet, everything but the model goes through the proxy.
         around = Around { read_only: false, internet: true, search: Some("http://127.0.0.1:1/k".into()) };
-        let start = secure(Tool::Claude, &m, Approval::Bypass, &around, &dir).unwrap();
+        let start = secure(Tool::Claude, &m, Approval::Bypass, &around, "/p".as_ref(), &dir).unwrap();
         let get = |name: &str| start.env.iter().rev().find(|(n, _)| n == name).map(|(_, v)| v.to_str().unwrap());
         assert_eq!(
             (get("HTTPS_PROXY"), get("NO_PROXY")),
@@ -481,6 +649,17 @@ mod tests {
         let told = std::fs::read_to_string(dir.join("claude/rules/sandbox.md")).unwrap();
         assert!(told.contains("public websites") && !told.contains("No internet"), "{told}");
         assert!(start.args.contains(&"--mcp-config".into()));
+        secure(Tool::Codex, &m, Approval::Bypass, &around, "/p".as_ref(), &dir).unwrap();
+        let config = std::fs::read_to_string(dir.join("codex/config.toml")).unwrap();
+        for line in [
+            "model_providers.home.base_url = \"http://127.0.0.1:1/v1\"\n",
+            "features.plugins = false\n",
+            "sandbox_mode = \"danger-full-access\"\n",
+            "projects.\"/p\".trust_level = \"trusted\"\n",
+        ] {
+            assert!(config.contains(line), "{line} {config}");
+        }
+        assert!(std::fs::read_to_string(dir.join("codex/AGENTS.md")).unwrap().contains("public websites"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

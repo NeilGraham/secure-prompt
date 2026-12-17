@@ -146,8 +146,10 @@ fn read_look(text: &str) -> Seen {
         _ => State::On,
     };
     let person = lines.next().is_some_and(|l| l.trim() == "person");
-    let model = lines.next().and_then(|l| serde_json::from_str(l).ok());
-    Seen { state, card, machine, person, models: pcs::known(model.into_iter().collect()) }
+    // One model, or a list of them.
+    let text = lines.next().unwrap_or("");
+    let models = serde_json::from_str::<Model>(text).map(|m| vec![m]).or_else(|_| serde_json::from_str(text));
+    Seen { state, card, machine, person, models: pcs::known(models.unwrap_or_default()) }
 }
 
 /// Sends the wake-up packet on every network this computer is connected to.
@@ -213,7 +215,7 @@ mod tests {
         assert_eq!((seen.state, seen.card, seen.person), (State::Ready, card(21), true));
         let machine = seen.machine.unwrap();
         assert_eq!((machine.threads, machine.ram_mib, machine.ram_used_mib), (16, 63123, 4096));
-        assert_eq!(seen.models, [Model { name: "qwen4".into(), size_gb: 27, tok_s: 0 }]);
+        assert_eq!(seen.models, [Model { name: "qwen4".into(), size_gb: 27, ..Model::default() }]);
         assert_eq!(look("on|RTX 0000, 24564, 900|nobody|{\"name\":\"{file:x}\"}").models, []);
         assert_eq!(look("on|RTX 0000, 24564, 9000").state, State::InUse);
         assert_eq!(look("paused|").state, State::InUse);

@@ -3,6 +3,7 @@
 use crate::{
     bench,
     config::{Direct, SshPc},
+    models,
     server::Server,
     ssh::Ssh,
     term,
@@ -113,6 +114,7 @@ impl Pc {
             card = s.gpus.first().map(|g| Card::new(&g.name, g.used_mib, g.total_mib));
             machine = s.machine;
             (models, context, person) = (known(s.models), s.context, s.person);
+            models.iter_mut().filter(|m| m.context == 0).for_each(|m| m.context = context);
         }
         let node = printable(&n.name);
         let name = if several { format!("{node}@{}", server.login.name) } else { node };
@@ -135,15 +137,18 @@ impl Pc {
             .machine
             .as_ref()
             .map(|m| format!("{}, {} of {} GB RAM used", processor(&m.cpu), gb(m.ram_used_mib), gb(m.ram_mib)));
-        let detail: Vec<String> = self.models.iter().map(about).chain(card).chain(machine).collect();
+        let detail: Vec<String> =
+            models::kinds(&self.models).into_iter().map(about).chain(card).chain(machine).collect();
         format!("{:<14} {:<21} {}", self.name, self.words(), detail.join(" · ")).trim_end().into()
     }
 }
 
 /// A model in a few words: its name, size and speed, as far as they are known.
 pub fn about(m: &Model) -> String {
-    let figures = figures(m);
-    if figures.is_empty() { m.name.clone() } else { format!("{} ({})", m.name, figures.join(", ")) }
+    let quant = (!m.quant.is_empty()).then(|| m.quant.clone());
+    let figures: Vec<String> = quant.into_iter().chain(figures(m)).collect();
+    let name = models::family(m);
+    if figures.is_empty() { name.into() } else { format!("{name} ({})", figures.join(", ")) }
 }
 
 pub fn figures(m: &Model) -> Vec<String> {
@@ -154,7 +159,13 @@ pub fn figures(m: &Model) -> Vec<String> {
 
 /// The models whose names are only names.
 pub fn known(models: Vec<Model>) -> Vec<Model> {
-    models.into_iter().filter(|m| plain_model(&m.name)).collect()
+    let mut models: Vec<_> = models.into_iter().filter(|m| plain_model(&m.name)).collect();
+    for m in &mut models {
+        for text in [&mut m.family, &mut m.quant, &mut m.title, &mut m.maker, &mut m.parameters, &mut m.about] {
+            *text = printable(text);
+        }
+    }
+    models
 }
 
 /// Whether a model's name is only a name. It comes from the model PC and ends up in the
@@ -331,7 +342,7 @@ pub mod tests {
         };
         assert!(sly("{file:~/.ssh/id_ed25519}").models.is_empty());
         assert_eq!(sly("\u{1b}[2J").line(), "a              ready, idle           ]0;title, 0 of 1 GB used");
-        assert_eq!(sly("org/Model-4.1:latest").models, [model("org/Model-4.1:latest")]);
+        assert_eq!(sly("org/Model-4.1:latest").models, [Model { context: 1, ..model("org/Model-4.1:latest") }]);
         let status = |engine: &str, busy: bool| {
             serde_json::json!({"engine": engine, "models": [{"name": "qwen4", "size_gb": 34, "tok_s": 450}], "context": 4096,
                 "busy_owner": busy, "person": true,

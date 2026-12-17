@@ -3,9 +3,10 @@
 
 use crate::{
     account::{self, Account},
-    agent::{self, Approval, Model},
+    agent::{self, Approval, Chat, Model},
+    chats,
     config::{self, SshPc},
-    doctor,
+    doctor, models,
     pcs::{self, Pc},
     proxy::Proxy,
     sandbox, search,
@@ -18,8 +19,9 @@ use anyhow::{Context, Result, bail, ensure};
 use fleet_common::http::{self, Listener};
 use std::{
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
     sync::Arc,
+    time::Duration,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,10 +50,14 @@ pub struct Options {
     pub pc: Option<String>,
     /// A PC to reach over SSH that is not in direct.json.
     pub ssh: Option<SshPc>,
+    /// An entry of the PC's list, or only the model's family.
     pub model: Option<String>,
+    /// The longest context to use; none for what is recommended.
+    pub context: Option<u64>,
     /// None: the usual one for the tool and mode.
     pub approval: Option<Approval>,
     pub dir: PathBuf,
+    pub chat: Chat,
     /// Arguments for the agent itself.
     pub extra: Vec<String>,
 }
@@ -144,14 +150,15 @@ pub async fn run(o: Options, ssh: Ssh, account: Option<Arc<Account>>) -> Result<
         Mode::Sandbox { internet: true, .. } => Some(search::address().await),
         _ => None,
     };
+    let picked = models::pick(&pc.models, o.model.as_deref(), o.context);
+    ensure!(picked.is_some() || pc.models.is_empty() || o.model.is_none(), "{} has no such model", pc.name);
     let (proxy, context) = Proxy::open(&pc, &ssh, search.clone()).await?;
-    let proxy = Arc::new(proxy);
-    let model = Model {
-        url: String::new(),
-        key: proxy.key.clone(),
-        name: o.model.clone().or(pc.models.into_iter().next().map(|m| m.name)).unwrap_or(MODEL.into()),
-        context,
+    let (name, context) = match picked {
+        Some((model, wanted)) => (model.name, if wanted > 0 { wanted } else { context }),
+        None => (o.model.clone().unwrap_or(MODEL.into()), o.context.map_or(context, |c| c.min(context))),
     };
+    let proxy = Arc::new(proxy);
+    let model = Model { url: String::new(), key: proxy.key.clone(), name, context };
     eprintln!("Using {} on {}, {}K context.", model.name, proxy.pc, context / 1024);
     let result = match (&account, o.mode) {
         (Some(a), Mode::Sandbox { .. }) => run_secure(&o, a, proxy.clone(), model, &program).await,
@@ -188,14 +195,14 @@ async fn run_secure(o: &Options, a: &Account, proxy: Arc<Proxy>, mut model: Mode
         let server = tokio::spawn(http::serve(listener, None, move |req, _| proxy.clone().answer(req)));
         let search = search.map(|s| s.replace("{url}", &model.url));
         let around = agent::Around { read_only, internet, search };
-        let start = agent::secure(o.tool, &model, approval(o), &around, &session.data())?;
+        let start = agent::secure(o.tool, &model, approval(o), &around, &o.dir, &session.data())?;
         let mut env = start.env;
         let program_dir = program.parent().context("program folder")?;
         add_to_path(&mut env, program_dir);
-        let job = sandbox::Job {
+        let mut job = sandbox::Job {
             program,
             program_dir,
-            args: [start.args, o.extra.clone()].concat(),
+            args: [start.args, o.chat.args(o.tool), o.extra.clone()].concat(),
             project: &o.dir,
             read_only,
             internet,
@@ -206,8 +213,15 @@ async fn run_secure(o: &Options, a: &Account, proxy: Arc<Proxy>, mut model: Mode
         let edits = if read_only { "cannot change any file" } else { "can change only this folder" };
         eprintln!("SANDBOX: {} {can}, and {edits}.", o.tool.title());
         let mut command = sandbox::command(&job)?;
-        command.env_clear().envs(env).current_dir(&o.dir);
+        command.env_clear().envs(env.clone()).current_dir(&o.dir);
         let code = wait_for(command).await;
+        if o.tool == Tool::Opencode {
+            job.args = list_of_chats();
+            if let Ok(mut ask) = sandbox::command(&job) {
+                ask.env_clear().envs(env).current_dir(&o.dir);
+                keep_list(ask, &session.data()).await;
+            }
+        }
         server.abort();
         let _ = server.await; // so that the proxy is ours alone again
         code
@@ -234,11 +248,33 @@ async fn run_open(o: &Options, my_settings: bool, proxy: Arc<Proxy>, mut model: 
     eprintln!("NO SANDBOX: the agent can use the internet and any file you can.");
     eprintln!("Pages it visits, searches and tools can see what it sends them.");
     let mut command = Command::new(program);
-    command.args(start.args).args(&o.extra).env_clear().envs(env).current_dir(&o.dir);
+    command.args(start.args).args(o.chat.args(o.tool)).args(&o.extra);
+    command.env_clear().envs(env.clone()).current_dir(&o.dir);
     let code = wait_for(command).await;
+    if o.tool == Tool::Opencode && !my_settings {
+        let mut ask = Command::new(program);
+        ask.args(list_of_chats()).env_clear().envs(env).current_dir(&o.dir);
+        keep_list(ask, &agent::open_dir(o.tool)).await;
+    }
     server.abort();
     let _ = server.await;
     code
+}
+
+fn list_of_chats() -> Vec<String> {
+    ["db", chats::OPENCODE_ASK, "--format", "json"].map(Into::into).into()
+}
+
+/// Keeps opencode's answer about its chats for the history. Without one, the list from
+/// before stays.
+async fn keep_list(ask: Command, dir: &Path) {
+    let mut ask = tokio::process::Command::from(ask);
+    ask.stdin(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
+    if let Ok(Ok(out)) = tokio::time::timeout(Duration::from_secs(15), ask.output()).await
+        && serde_json::from_slice::<Vec<serde_json::Value>>(&out.stdout).is_ok()
+    {
+        let _ = fleet_common::files::write(&dir.join(chats::OPENCODE_LIST), &out.stdout);
+    }
 }
 
 /// What came with the tool (opencode's search program) is found first.
@@ -285,12 +321,20 @@ fn run_in_wsl(o: &Options, over_ssh: Option<SshPc>, password: Option<String>) ->
     if let Some(model) = &o.model {
         args.extend(["--model".into(), model.clone()]);
     }
+    if let Some(context) = o.context {
+        args.extend(["--context".into(), context.to_string()]);
+    }
     if let Mode::Sandbox { read_only, internet } = o.mode {
         args.extend(read_only.then(|| "--read-only".into()));
         args.extend(internet.then(|| "--internet".into()));
     }
     if let Some(a) = o.approval {
         args.extend(["--approve".into(), a.name().into()]);
+    }
+    match &o.chat {
+        Chat::New => {}
+        Chat::Last => args.push("--continue".into()),
+        Chat::One(id) => args.extend(["--resume".into(), id.clone()]),
     }
     args.push("--".into());
     args.extend(o.extra.iter().cloned());

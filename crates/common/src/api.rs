@@ -9,15 +9,22 @@ pub fn allowed(method: &str, path: &str) -> bool {
     matches!(
         (method, path),
         ("GET", "/v1/models")
-            | ("POST", "/v1/chat/completions" | "/v1/completions" | "/v1/messages" | "/v1/messages/count_tokens")
+            | (
+                "POST",
+                "/v1/chat/completions"
+                    | "/v1/completions"
+                    | "/v1/messages"
+                    | "/v1/messages/count_tokens"
+                    | "/v1/responses"
+            )
     )
 }
 
 /// The headers an agent's request keeps on its way to the engine.
 pub const PASSED_ON: [&str; 4] = ["content-type", "accept", "anthropic-version", "anthropic-beta"];
 
-/// The headers in which Claude Code and opencode name the conversation.
-pub const SESSION: [&str; 2] = ["x-claude-code-session-id", "x-session-affinity"];
+/// The headers in which Claude Code, opencode and Codex name the conversation.
+pub const SESSION: [&str; 3] = ["x-claude-code-session-id", "x-session-affinity", "session-id"];
 
 /// The header with a device's proof of who it is (see `SigningKey::prove`).
 pub const PROOF: &str = "fleet-proof";
@@ -123,7 +130,6 @@ impl Machine {
 
 /// A model a PC offers.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Model {
     pub name: String,
     /// Its size on that PC, and how fast it writes there; 0 if not known.
@@ -131,6 +137,40 @@ pub struct Model {
     pub size_gb: u32,
     #[serde(default)]
     pub tok_s: u32,
+    /// Entries with the same family are one model in several forms: other quantizations, or
+    /// loaded for other lengths of context. Without one, it is a family of its own.
+    #[serde(default)]
+    pub family: String,
+    /// Such as "Q4_K_M".
+    #[serde(default)]
+    pub quant: String,
+    /// The longest context of this entry; 0 if it is what the PC says for all.
+    #[serde(default)]
+    pub context: u64,
+    /// For people: the full name, who made it, how many parameters, and what it is good at.
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub maker: String,
+    #[serde(default)]
+    pub parameters: String,
+    #[serde(default)]
+    pub about: String,
+    /// Measured with `spr bench --contexts`.
+    #[serde(default)]
+    pub speeds: Vec<Speed>,
+}
+
+/// How a model does with this much in its context.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Speed {
+    pub context: u64,
+    pub tok_s: u32,
+    /// How fast it read all that, from nothing.
+    pub read_tok_s: u32,
+    /// Graphics memory in use; 0 if not known.
+    #[serde(default)]
+    pub vram_mib: i64,
 }
 
 /// What a model PC sends every few seconds. It never carries content or user names.

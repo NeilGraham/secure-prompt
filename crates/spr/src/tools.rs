@@ -1,4 +1,4 @@
-//! The agents themselves, Claude Code and opencode: spr keeps its own copies, apart
+//! The agents themselves, Claude Code, opencode and Codex: spr keeps its own copies, apart
 //! from any the user has. They come only from where their makers publish them, over
 //! HTTPS, and must match the checksums published there.
 //!
@@ -19,9 +19,10 @@ use tokio::process::Command;
 pub enum Tool {
     Claude,
     Opencode,
+    Codex,
 }
 
-pub const ALL: [Tool; 2] = [Tool::Claude, Tool::Opencode];
+pub const ALL: [Tool; 3] = [Tool::Claude, Tool::Opencode, Tool::Codex];
 
 /// A version that can be downloaded.
 pub struct Release {
@@ -43,7 +44,9 @@ pub struct Installed {
 impl std::str::FromStr for Tool {
     type Err = anyhow::Error;
     fn from_str(s: &str) -> Result<Self> {
-        ALL.into_iter().find(|t| t.name() == s).with_context(|| format!("unknown tool {s:?} (claude or opencode)"))
+        ALL.into_iter()
+            .find(|t| t.name() == s)
+            .with_context(|| format!("unknown tool {s:?} (claude, opencode or codex)"))
     }
 }
 
@@ -52,6 +55,7 @@ impl Tool {
         match self {
             Tool::Claude => "claude",
             Tool::Opencode => "opencode",
+            Tool::Codex => "codex",
         }
     }
 
@@ -59,6 +63,7 @@ impl Tool {
         match self {
             Tool::Claude => "Claude Code",
             Tool::Opencode => "opencode",
+            Tool::Codex => "Codex",
         }
     }
 
@@ -66,6 +71,7 @@ impl Tool {
         match self {
             Tool::Claude => "Anthropic",
             Tool::Opencode => "the opencode project",
+            Tool::Codex => "OpenAI",
         }
     }
 
@@ -74,6 +80,7 @@ impl Tool {
         match self {
             Tool::Claude => "downloads.claude.ai",
             Tool::Opencode => "github.com/anomalyco/opencode",
+            Tool::Codex => "github.com/openai/codex",
         }
     }
 
@@ -119,24 +126,34 @@ impl Tool {
                 let latest = json("https://registry.npmjs.org/opencode-ai/latest").await?;
                 let version = latest["version"].as_str().context("no version")?.to_string();
                 plain_version(&version)?;
-                let release =
-                    json(&format!("https://api.github.com/repos/anomalyco/opencode/releases/tags/v{version}")).await?;
                 let ending = if cfg!(target_os = "linux") { "tar.gz" } else { "zip" };
                 let file = format!("opencode-{}.{ending}", self.platform());
-                let assets = release["assets"].as_array().context("no files in the release")?;
-                let asset = assets.iter().find(|a| a["name"] == file.as_str());
-                let asset = asset.with_context(|| format!("release {version} has no {file} yet; try again later"))?;
-                let sha256 = asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).context("no checksum")?;
-                let url = format!("https://github.com/anomalyco/opencode/releases/download/v{version}/{file}");
-                Ok(Release {
-                    tool: self,
-                    version,
-                    url,
-                    sha256: sha256.into(),
-                    size: asset["size"].as_u64().unwrap_or(0),
-                })
+                self.on_github("anomalyco/opencode", &format!("tags/v{version}"), "v", &file).await
+            }
+            Tool::Codex => {
+                let file = format!("codex-{}.tar.gz", codex_platform());
+                self.on_github("openai/codex", "latest", "rust-v", &file).await
             }
         }
+    }
+
+    /// A release on GitHub, which knows the checksum of each file.
+    async fn on_github(self, project: &str, which: &str, prefix: &str, file: &str) -> Result<Release> {
+        let release = json(&format!("https://api.github.com/repos/{project}/releases/{which}")).await?;
+        let tag = release["tag_name"].as_str().context("no version")?;
+        let version = tag.strip_prefix(prefix).with_context(|| format!("an unexpected version: {tag:.40?}"))?;
+        plain_version(version)?;
+        let assets = release["assets"].as_array().context("no files in the release")?;
+        let asset = assets.iter().find(|a| a["name"] == file);
+        let asset = asset.with_context(|| format!("release {version} has no {file} yet; try again later"))?;
+        let sha256 = asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).context("no checksum")?;
+        Ok(Release {
+            tool: self,
+            url: format!("https://github.com/{project}/releases/download/{tag}/{file}"),
+            version: version.into(),
+            sha256: sha256.into(),
+            size: asset["size"].as_u64().unwrap_or(0),
+        })
     }
 
     /// This computer, in the words the maker uses.
@@ -163,6 +180,16 @@ impl Tool {
         }
         name
     }
+}
+
+/// This computer, in the words of Codex' files. Its Linux version runs with any C library.
+fn codex_platform() -> String {
+    let system = match std::env::consts::OS {
+        "macos" => "apple-darwin",
+        "windows" => "pc-windows-msvc.exe",
+        _ => "unknown-linux-musl",
+    };
+    format!("{}-{system}", std::env::consts::ARCH)
 }
 
 /// It becomes part of addresses and folder names.
@@ -267,11 +294,14 @@ impl Release {
         let program = to.join(self.tool.program());
         match self.tool {
             Tool::Claude => std::fs::rename(from, &program)?,
-            Tool::Opencode => {
+            Tool::Opencode | Tool::Codex => {
                 let mut tar = system("tar");
                 tar.arg("-xf").arg(from).arg("-C").arg(to).stdin(Stdio::null());
                 run(tar, "unpacking").await?;
             }
+        }
+        if self.tool == Tool::Codex {
+            std::fs::rename(to.join(format!("codex-{}", codex_platform())), &program)?;
         }
         #[cfg(unix)]
         std::fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;

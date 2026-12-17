@@ -1,0 +1,23 @@
+  Secure Prompt 1.0.0  ·  alice
+
+    PC        ✓ ● gaming-pc  1 of 5
+    Model     ✓ qwen4
+
+    Tool      ✓ Claude Code    opencode    Codex
+    Folder      /home/alice/code/website
+
+    Sandbox   ✓ On    Off
+    Edits     ✓ This folder    Nothing
+    Internet  ✓ Off    On
+    Approval    Manual    Accept edits    Plan    Auto  ✓ Bypass
+  ❯ Chat        New  ✓ Repair the login after a password change
+
+  ── Chat ────────────────────────────────────────────────────────────────────
+  You  The login page shows an error after the password was changed. Can you …
+  It   The session cookie keeps the old key. I changed `renew()` so that it m…
+  You  Great, now write the release notes
+  It   They are in CHANGELOG.md, under 2.4.
+  ────────────────────────────────────────────────────────────────────────────
+  Claude Code will run on gaming-pc in a sandbox without internet.
+
+  Enter to start · ↑↓ move · ←→ new, or your chats · ? more · q quit

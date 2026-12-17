@@ -1,0 +1,14 @@
+
+  Secure Prompt 1.0.0  ·  alice
+
+  Which folder should it work in?
+  In the sandbox, this is the only folder it can change.
+
+  ❯ /srv/projects/█
+
+      /srv/projects/api
+    ❯ /srv/projects/shop
+      /srv/projects/website
+    · There is no folder with this name yet
+
+  Enter to use it · ↑↓ choose · → open · ← go up · Esc back

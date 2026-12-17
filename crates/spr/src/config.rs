@@ -1,7 +1,10 @@
 //! Where spr keeps its files, and the settings in them.
 
 use anyhow::{Context, Result};
-use fleet_common::{api::Invite, files};
+use fleet_common::{
+    api::{Invite, Speed},
+    files,
+};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::BTreeMap,
@@ -57,6 +60,9 @@ pub struct SshPc {
 pub struct Last {
     pub pc: String,
     pub model: String,
+    /// Of that model; nothing for what is recommended.
+    pub quant: String,
+    pub context: Option<u64>,
     pub tool: String,
     /// Of the sandbox only.
     pub approval: String,
@@ -165,13 +171,13 @@ pub fn speed_name(pc: &str, model: &str) -> String {
 }
 
 /// The speeds measured with `spr bench`, by PC and model.
-pub fn speeds() -> BTreeMap<String, u32> {
+pub fn speeds() -> BTreeMap<String, Vec<Speed>> {
     read(&dir().join("speeds.json")).unwrap_or_default()
 }
 
-pub fn remember_speed(pc: &str, model: &str, speed: u32) -> Result<()> {
+pub fn remember_speeds(pc: &str, model: &str, speeds_there: Vec<Speed>) -> Result<()> {
     let mut all = speeds();
-    all.insert(speed_name(pc, model), speed);
+    all.insert(speed_name(pc, model), speeds_there);
     Ok(files::replace(&dir().join("speeds.json"), &serde_json::to_vec_pretty(&all)?)?)
 }
 

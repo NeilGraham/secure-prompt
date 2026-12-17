@@ -4,19 +4,20 @@
     PC        ✓ ● gaming-pc    ○ office-pc    ■ studio    · attic    × old-laptop
   ❯ Model       qwen4  ✓ deepseek    new
 
-    Tool      ✓ Claude Code    opencode
+    Tool      ✓ Claude Code    opencode    Codex
     Folder      /home/alice/code/website
-    Chat      ✓ New    Continue
 
     Sandbox   ✓ On    Off
     Edits     ✓ This folder    Nothing
     Internet  ✓ Off    On
     Approval    Manual    Accept edits    Plan    Auto  ✓ Bypass
 
+    Chat      ✓ New    Your chats →
+
   ── Model ───────────────────────────────────────────────────────────────────────────────────────────────────
   Name       deepseek
-  Figures    260 GB, 27 tok/s, 256K context
-
+  Size       260 GB
+  Speed      writes 27 tok/s
 
   ────────────────────────────────────────────────────────────────────────────────────────────────────────────
   Claude Code will run on gaming-pc in a sandbox without internet.

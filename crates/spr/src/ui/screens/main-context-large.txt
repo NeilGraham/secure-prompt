@@ -1,0 +1,27 @@
+
+  Secure Prompt 1.0.0  ·  alice
+
+    PC        ✓ ● gaming-pc    ○ office-pc    ■ studio    · attic    × old-laptop
+    Model     ✓ qwen4
+    Quant     ✓ Q3_XXS    Q4_XS
+  ❯ Context     64K    96K  ✓ 128K    192K    256K
+
+    Tool      ✓ Claude Code    opencode    Codex
+    Folder      /home/alice/code/website
+
+    Sandbox   ✓ On    Off
+    Edits     ✓ This folder    Nothing
+    Internet  ✓ Off    On
+    Approval    Manual    Accept edits    Plan    Auto  ✓ Bypass
+
+    Chat      ✓ New    Your chats →
+
+  ── Context ─────────────────────────────────────────────────────────────────────────────────────────────────
+  How much it can keep in mind: your chat, and the files it has read.
+  When full  110 tok/s; reading it all again takes 52 s
+  Graphics   20.0 of 24 GB
+  Speed      ▇▇ ▆▆ ▆▆ ▄▄ ▃▃  best up to 128K; slower than half after that
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Claude Code will run on gaming-pc in a sandbox without internet.
+
+  Enter to start · ↑↓ move · ←→ change · ? more · q quit

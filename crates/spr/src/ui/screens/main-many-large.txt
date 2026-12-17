@@ -4,14 +4,15 @@
   ❯ PC        ✓ ○ pc-17  18 of 30
     Model     ✓ qwen4
 
-    Tool      ✓ Claude Code    opencode
+    Tool      ✓ Claude Code    opencode    Codex
     Folder      /home/alice/code/website
-    Chat      ✓ New    Continue
 
     Sandbox   ✓ On    Off
     Edits     ✓ This folder    Nothing
     Internet  ✓ Off    On
     Approval    Manual    Accept edits    Plan    Auto  ✓ Bypass
+
+    Chat      ✓ New    Your chats →
 
   ── PC ──────────────────────────────────────────────────────────────────────────────────────────────────────
   Status     ○ on (model not loaded), and nobody is using it  through home

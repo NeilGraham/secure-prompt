@@ -1,4 +1,3 @@
-
   Secure Prompt 1.0.0  ·  alice
 
   Keys
@@ -6,7 +5,7 @@
     Enter                 start, or do what the row says
     Up, Down, j, k        move
     Left, Right, Space    change a choice
-    p m t s a c f         PC, model, tool, sandbox, approval, chat, folder
+    p m t f s a c         PC, model, tool, folder, sandbox, approval, your chats
     ?  q                  more, quit
 
   Plain commands, for scripts or if you prefer them

@@ -1,0 +1,9 @@
+
+  Secure Prompt 1.0.0  ·  alice
+
+  Go on with a chat
+  ❯ █type to search
+
+  There are none yet. Start one, and it will be here the next time.
+
+  Enter to go on · → preview · Ctrl+A only this folder · Esc back

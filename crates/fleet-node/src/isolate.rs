@@ -33,12 +33,18 @@ pub fn session(user: &str, client_session: &str) -> String {
 /// into the cache (naming a slot, reusing pieces from the middle of other prompts,
 /// reporting how much was cached) or that replace the messages after we have tagged
 /// them, and they can get new ones any day.
-const FIELDS: [&str; 34] = [
+///
+/// Of the Responses protocol, this also leaves out everything by which an engine would keep
+/// a conversation or go on with a stored one, which could be somebody else's.
+const FIELDS: [&str; 39] = [
     "context_management",
     "frequency_penalty",
+    "input",
+    "instructions",
     "logit_bias",
     "logprobs",
     "max_completion_tokens",
+    "max_output_tokens",
     "max_tokens",
     "messages",
     "min_p",
@@ -61,12 +67,14 @@ const FIELDS: [&str; 34] = [
     "stream_options",
     "system",
     "temperature",
+    "text",
     "thinking",
     "tool_choice",
     "tools",
     "top_k",
     "top_logprobs",
     "top_p",
+    "truncation",
     "typical_p",
 ];
 
@@ -76,6 +84,9 @@ pub fn isolate(path: &str, body: &[u8], user: &str) -> Result<Vec<u8>, &'static 
     const BAD: &str = "request body is not valid";
     let mut request: Map<String, Value> = serde_json::from_str(&repair(body)).map_err(|_| BAD)?;
     if request.get("messages").is_some_and(names_remote_file) || request.get("system").is_some_and(names_remote_file) {
+        return Err("remote images and files are not allowed; send the content inline");
+    }
+    if request.get("input").is_some_and(has_outside_file) {
         return Err("remote images and files are not allowed; send the content inline");
     }
     request.retain(|field, _| FIELDS.contains(&field.as_str()));
@@ -96,6 +107,15 @@ pub fn isolate(path: &str, body: &[u8], user: &str) -> Result<Vec<u8>, &'static 
         "/v1/messages" | "/v1/messages/count_tokens" => {
             let system = request.remove("system");
             request.insert("system".into(), tagged(system, &tag).ok_or(BAD)?);
+        }
+        "/v1/responses" => {
+            let instructions = match request.remove("instructions") {
+                None | Some(Value::Null) => tag,
+                Some(Value::String(s)) => format!("{tag}\n{s}"),
+                Some(_) => return Err(BAD),
+            };
+            request.insert("instructions".into(), instructions.into());
+            request.insert("store".into(), false.into());
         }
         "/v1/completions" => {
             // A list of prompts or of token numbers has no place for a tag.
@@ -177,6 +197,20 @@ fn names_remote_file(v: &Value) -> bool {
             Some(kind) if !TEXT.contains(&kind) => has_address(v),
             _ => m.get("content").is_some_and(names_remote_file), // messages and tool results hold blocks too
         },
+        _ => false,
+    }
+}
+
+/// The same for the Responses protocol: there, images and files have fields of their own.
+fn has_outside_file(v: &Value) -> bool {
+    let inline = |v: &Value| v.is_null() || v.as_str().is_some_and(|s| s.starts_with("data:"));
+    match v {
+        Value::Array(a) => a.iter().any(has_outside_file),
+        Value::Object(m) => m.iter().any(|(name, v)| match name.as_str() {
+            "image_url" | "file_url" => !inline(v),
+            "file_id" => !v.is_null(),
+            _ => has_outside_file(v),
+        }),
         _ => false,
     }
 }
@@ -340,5 +374,34 @@ mod tests {
         ] {
             assert_eq!(String::from_utf8(scrub(from.as_bytes())).unwrap(), to);
         }
+    }
+
+    #[test]
+    fn the_responses_protocol() {
+        let ask = |body: Value| {
+            isolate("/v1/responses", body.to_string().as_bytes(), "alice")
+                .map(|b| serde_json::from_slice::<Value>(&b).unwrap())
+        };
+        let say = json!([{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "https://a.b is a site"}]}]);
+        let got = ask(
+            json!({"model": "m", "instructions": "Be brief.", "input": say, "store": true, "prompt_cache_key": "k",
+            "previous_response_id": "resp_1", "conversation": "c", "background": true}),
+        )
+        .unwrap();
+        assert!(
+            got["instructions"].as_str().unwrap().starts_with("[ctx ") && got["input"] == say && got["store"] == false
+        );
+        for left_out in ["prompt_cache_key", "previous_response_id", "conversation", "background"] {
+            assert!(got.get(left_out).is_none(), "{left_out}");
+        }
+        assert!(ask(json!({"input": "hi"})).unwrap()["instructions"].is_string());
+        let image = |url: &str| {
+            ask(
+                json!({"input": [{"type": "function_call_output", "call_id": "1", "output": [{"type": "input_image", "image_url": url}]}]}),
+            )
+        };
+        assert!(image("data:image/png;base64,AAAA").is_ok());
+        assert!(image("http://192.0.2.1/x.png").is_err() && image("/etc/passwd").is_err());
+        assert!(ask(json!({"input": [{"type": "item_reference", "file_id": "f"}]})).is_err());
     }
 }

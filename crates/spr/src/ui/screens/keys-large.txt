@@ -1,0 +1,19 @@
+
+  Secure Prompt 1.0.0  ·  alice
+
+  Keys
+
+    Enter                 start, or do what the row says
+    Up, Down, j, k        move
+    Left, Right, Space    change a choice
+    p m t f s a c         PC, model, tool, folder, sandbox, approval, your chats
+    ?  q                  more, quit
+
+  Plain commands, for scripts or if you prefer them
+    spr run claude --pc NAME
+    spr run opencode --read-only
+    spr status
+    spr update
+    spr doctor
+
+  Esc to go back

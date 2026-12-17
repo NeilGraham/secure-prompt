@@ -1,0 +1,18 @@
+  Secure Prompt 1.0.0  ·  alice
+
+  Go on with a chat  1 of 4
+  ❯ █type to search
+
+  ❯ Repair the login after a password change
+    2 hours ago · Claude Code · main · 1.3 MB · /home/alice/code/website
+
+    Add a dark theme to the settings page
+    1 day ago · Codex · main · 214 KB · /home/alice/code/website
+
+    Why is the import so slow?
+    3 days ago · opencode · 62 KB · /home/alice/code/importer
+
+    Plan the move to the new database
+    1 month ago · Claude Code · main · 3.7 MB · /home/alice/code/importer · n…
+
+  Enter to go on · → preview · Ctrl+A only this folder · Esc back

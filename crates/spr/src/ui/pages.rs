@@ -1,17 +1,23 @@
 //! How each page of the menu looks: plain functions from what it knows to lines.
 
 use super::{
-    app::{App, Ask, Busy, Page, Row, Why, shorten, strength},
+    app::{App, Ask, Busy, Page, Picked, Row, Why, shorten, strength},
     paint::{Line, Style, Symbols, fit, width},
 };
 use crate::{
     agent::Approval,
-    pcs::{Pc, State, Way, figures, processor},
+    chats::{Found, Place},
+    models,
+    pcs::{Pc, State, Way, processor},
     term::{MIN_PASSWORD, all_capitals},
-    tools::Tool,
+    tools::{self, Tool},
 };
 use Style::*;
-use fleet_common::{VERSION, api::Invite, printable};
+use fleet_common::{
+    VERSION,
+    api::{Invite, Model},
+    printable,
+};
 use std::time::Duration;
 
 pub const MIN_SIZE: (usize, usize) = (80, 24);
@@ -103,7 +109,9 @@ pub fn draw(app: &App, columns: usize, rows: usize) -> Vec<Line> {
         return lines;
     }
     let mut p = Sheet { lines: vec![], columns: columns.min(MAX_WIDTH) - 2 * MARGIN.len(), rows, s };
-    p.blank();
+    if rows > MIN_SIZE.1 {
+        p.blank();
+    }
     let user = if app.user().is_empty() { String::new() } else { format!("  {}  {}", s.bullet, app.user()) };
     p.line(vec![(AccentBold, "Secure Prompt"), (Dim, &format!(" {VERSION}{user}"))]);
     p.blank();
@@ -116,8 +124,9 @@ pub fn draw(app: &App, columns: usize, rows: usize) -> Vec<Line> {
         Page::Servers { at } => servers(&mut p, app, *at),
         Page::Code { invite, until, copied } => code(&mut p, app, invite, *until, *copied),
         Page::Main => main(&mut p, app),
-        Page::Models { at } => models(&mut p, app, *at),
+        Page::Models { at } => models_page(&mut p, app, *at),
         Page::Folder { typed, found, at } => folder(&mut p, &typed.0, found, *at),
+        Page::Chats { typed, at, here, preview } => history(&mut p, app, &typed.0, *at, *here, *preview),
         Page::More { at } => more(&mut p, app, *at),
         Page::Keys => keys(&mut p),
         Page::Busy(busy) => doing(&mut p, app, busy),
@@ -263,9 +272,14 @@ fn code(p: &mut Sheet, app: &App, invite: &Invite, until: Duration, copied: bool
 
 /// Above, nothing but choices; below the rule, what the row that is pointed at means.
 fn main(p: &mut Sheet, app: &App) {
-    for row in app.rows() {
-        if matches!(row, Row::Tool | Row::Sandbox) {
-            p.blank(); // where, what, and what it may do
+    let rows = app.rows();
+    // Where, what, what it may do, and which chat: with space between as far as there is room.
+    const BELOW: usize = 11;
+    let room = p.rows.saturating_sub(p.lines.len() + rows.len() + BELOW);
+    let gaps = [Row::Sandbox, Row::Tool, Row::Chat];
+    for row in rows {
+        if gaps.iter().take(room).any(|g| *g == row) {
+            p.blank();
         }
         let here = row == app.row;
         let mut line: Line = vec![
@@ -300,6 +314,7 @@ fn main(p: &mut Sheet, app: &App) {
     }
     let mut keys = vec![("Enter", "to start"), (p.s.up_down, "move"), (p.s.left_right, "change")];
     match app.row {
+        Row::Chat => keys[2] = (p.s.left_right, "new, or your chats"),
         Row::Folder => keys = vec![("Enter", "to change it"), (p.s.up_down, "move")],
         Row::Model => keys[0] = ("Enter", "to compare"),
         _ => {}
@@ -315,6 +330,8 @@ fn label(row: Row) -> &'static str {
     match row {
         Row::Pc => "PC",
         Row::Model => "Model",
+        Row::Quant => "Quant",
+        Row::Context => "Context",
         Row::Tool => "Tool",
         Row::Folder => "Folder",
         Row::Chat => "Chat",
@@ -338,12 +355,30 @@ fn values(p: &Sheet, app: &App, row: Row) -> Line {
     match row {
         Row::Pc => pc_names(app, p),
         Row::Model => {
-            let names: Vec<_> = app.models().iter().map(|m| vec![(Plain, m.name.clone())]).collect();
-            side_by_side(p, &names, app.model_at())
+            let family = app.kind().map(models::family);
+            let all: Vec<_> = app.families().into_iter().map(models::family).collect();
+            names(p, &all, all.iter().position(|f| Some(*f) == family))
         }
-        Row::Tool => two(app.tool == Tool::Claude, Tool::Claude.title(), Tool::Opencode.title()),
+        Row::Quant => {
+            let all = app.quants();
+            let at = all.iter().position(|m| Some(*m) == app.kind());
+            names(p, &all.iter().map(|m| &m.quant[..]).collect::<Vec<_>>(), at)
+        }
+        Row::Context => {
+            let (all, now) = (models::contexts(&app.forms()), app.context_length());
+            let shown: Vec<String> = all.iter().map(|c| models::show_context(*c)).collect();
+            names(p, &shown.iter().map(|s| &s[..]).collect::<Vec<_>>(), all.iter().rposition(|c| *c <= now))
+        }
+        Row::Tool => {
+            let at = tools::ALL.iter().position(|t| *t == app.tool);
+            names(p, &tools::ALL.map(Tool::title), at)
+        }
         Row::Folder => vec![(Plain, format!("  {}", fit(&shorten(&app.folder), p.columns - 16, p.s.more)))],
-        Row::Chat => two(!app.resume, "New", "Continue"),
+        Row::Chat => match app.chat() {
+            Picked::New => vec![choice(true, "New", AccentBold), (Dim, format!("    Your chats {}", p.s.onward))],
+            Picked::Last => two(false, "New", "The last one here"),
+            Picked::One(found) => two(false, "New", &fit(&found.title, p.columns - 24, p.s.more)),
+        },
         Row::Sandbox if app.open => {
             let off = choice(true, &format!("{} Off", p.s.warning), WarnBold);
             vec![choice(false, "On", AccentBold), (Plain, "  ".into()), off]
@@ -356,17 +391,30 @@ fn values(p: &Sheet, app: &App, row: Row) -> Line {
     }
 }
 
+fn names(p: &Sheet, all: &[&str], at: Option<usize>) -> Line {
+    let all: Vec<_> = all.iter().map(|name| vec![(Plain, fit(name, 40, p.s.more))]).collect();
+    if all.is_empty() { vec![] } else { side_by_side(p, &all, at.unwrap_or(0)) }
+}
+
 /// What the row that is pointed at means, as it is set now: at most four lines.
 fn about(p: &mut Sheet, app: &App) {
     let (style, text) = match app.row {
         Row::Pc => return about_pc(p, app),
         Row::Model => return about_model(p, app),
-        Row::Tool => (Plain, "The program you type in. Both use the same model on your PC."),
+        Row::Quant => return about_model(p, app),
+        Row::Context => return about_context(p, app),
+        Row::Tool => (Plain, "The program you type in. All of them use the same model on your PC."),
         Row::Folder => (Plain, "Where it works. In the sandbox, this is the only folder it can change."),
-        Row::Chat => match (app.resume, app.open) {
-            (true, _) => (Plain, "Goes on with the last chat in this folder."),
-            (false, false) => (Plain, "Starts a new chat. Chats are kept on this computer only, encrypted."),
-            (false, true) => (Plain, "Starts a new chat. Without the sandbox, chats are kept unencrypted."),
+        Row::Chat => match (app.chat(), app.open) {
+            (Picked::One(found), _) => {
+                for (user, text) in found.talk.iter().skip(found.talk.len().saturating_sub(4)) {
+                    said(p, *user, text, 1);
+                }
+                return;
+            }
+            (Picked::Last, _) => (Plain, "Goes on with the last chat in this folder. Press right to see all of them."),
+            (_, false) => (Plain, "Starts a new chat. Chats are kept on this computer only, encrypted."),
+            (_, true) => (Plain, "Starts a new chat. Without the sandbox, chats are kept unencrypted."),
         },
         Row::Sandbox if app.open => {
             (Warn, "It can reach the internet, and read, change and delete everything that you can.")
@@ -483,12 +531,66 @@ fn about_pc(p: &mut Sheet, app: &App) {
 }
 
 fn about_model(p: &mut Sheet, app: &App) {
-    let (Some(m), Some(pc)) = (app.models().get(app.model_at()), app.chosen()) else { return };
-    let context = (pc.context > 0).then(|| format!("{}K context", pc.context / 1024));
-    let figures: Vec<String> = figures(m).into_iter().chain(context).collect();
-    let figures = if figures.is_empty() { unknown() } else { vec![(Plain, figures.join(", "))] };
-    fact(p, "Name", vec![(Plain, fit(&m.name, 60, p.s.more))]);
-    fact(p, "Figures", figures);
+    let Some(m) = app.form() else { return };
+    let title = if m.title.is_empty() { models::family(m) } else { &m.title };
+    let maker = if m.maker.is_empty() { String::new() } else { format!("  by {}", m.maker) };
+    fact(p, "Name", vec![(Plain, fit(title, 48, p.s.more)), (Dim, fit(&maker, 24, p.s.more))]);
+    let parameters = (!m.parameters.is_empty()).then(|| format!("{} parameters", m.parameters));
+    let quant = (!m.quant.is_empty()).then(|| format!("quantized to {}", m.quant));
+    let size = (m.size_gb > 0).then(|| format!("{} GB", m.size_gb));
+    let size: Vec<String> = parameters.into_iter().chain(quant).chain(size).collect();
+    let size = if size.is_empty() { unknown() } else { vec![(Plain, fit(&size.join(", "), p.columns - 12, p.s.more))] };
+    fact(p, "Size", size);
+    let speed = (m.tok_s > 0).then(|| format!("writes {} tok/s", m.tok_s));
+    let context = (app.context_length() > 0).then(|| format!("{} context", models::show_context(app.context_length())));
+    fact(p, "Speed", vec![(Plain, speed.into_iter().chain(context).collect::<Vec<_>>().join(", "))]);
+    if !m.about.is_empty() {
+        fact(p, "Good at", vec![(Plain, fit(&m.about, p.columns - 12, p.s.more))]);
+    }
+}
+
+/// What the chosen length of context costs on this PC.
+fn about_context(p: &mut Sheet, app: &App) {
+    let (forms, length) = (app.forms(), app.context_length());
+    p.text(Plain, "How much it can keep in mind: your chat, and the files it has read.");
+    let Some(e) = app.form().and_then(|m| models::estimate(m, length)) else {
+        return p.text(Dim, "What a longer one costs was not measured on this PC yet (spr bench NAME --contexts).");
+    };
+    let about = if e.measured { "" } else { "about " };
+    let read = if e.read < 90.0 { format!("{:.0} s", e.read) } else { format!("{:.0} min", e.read / 60.0) };
+    let full = format!("{about}{:.0} tok/s; reading it all again takes {about}{read}", e.tok_s);
+    fact(p, "When full", vec![(Plain, full)]);
+    if let Some(card) = app.chosen().and_then(|pc| pc.card.as_ref()).filter(|_| e.vram_mib > 0.0) {
+        let used = e.vram_mib / 1024.0;
+        let tight = used > card.total_gb as f64 * 0.96;
+        let text = format!("{about}{used:.1} of {} GB", card.total_gb);
+        fact(
+            p,
+            "Graphics",
+            vec![(if tight { Warn } else { Plain }, text), (Dim, if tight { "  full" } else { "" }.into())],
+        );
+    }
+    let advice = models::recommended(&forms);
+    let mut line = vec![(Dim, format!("{MARGIN}{:<11}", "Speed"))];
+    for c in models::contexts(&forms) {
+        let part = models::part_of_best(&forms, c).unwrap_or(0.0).clamp(0.0, 1.0);
+        let bar = p.s.levels[(part * (p.s.levels.len() - 1) as f64).round() as usize];
+        let style = if c == length {
+            AccentBold
+        } else if c > advice {
+            Warn
+        } else {
+            Plain
+        };
+        line.push((style, format!("{bar}{bar} ")));
+    }
+    let most = models::contexts(&forms).last().copied();
+    let text = match Some(advice) == most {
+        true => format!(" keeps its speed up to {}", models::show_context(advice)),
+        false => format!(" best up to {}; slower than half after that", models::show_context(advice)),
+    };
+    line.push((Dim, text));
+    p.lines.push(line);
 }
 
 fn unknown() -> Line {
@@ -536,20 +638,37 @@ fn about_approval(app: &App) -> (Style, &'static str) {
 }
 
 /// Every model of the PC, to compare.
-fn models(p: &mut Sheet, app: &App, at: usize) {
+fn models_page(p: &mut Sheet, app: &App, at: usize) {
     let on = format!("On {}. The speed was measured there, writing one answer.", app.pc);
     p.title("Which model?", &on);
-    let names = app.models().iter().map(|m| width(&m.name)).max().unwrap_or(0).clamp(10, 36);
-    for (i, m) in app.models().iter().enumerate() {
-        let (here, chosen) = (i == at, i == app.model_at());
-        let name = fit(&m.name, names, p.s.more);
-        let pad = " ".repeat(names - width(&name));
+    let (kinds, chosen) = app.kinds();
+    let longest = |text: fn(&Model) -> &str, most| kinds.iter().map(|m| width(text(m))).max().unwrap_or(0).min(most);
+    let (names, quants) = (longest(models::family, 30).max(10), longest(|m| &m.quant, 14));
+    for (i, m) in kinds.iter().enumerate() {
+        let here = i == at;
+        let cell = |text: &str, most: usize| {
+            let text = fit(text, most, p.s.more);
+            format!("{text}{}", " ".repeat(most - width(&text)))
+        };
         let figure = |n: u32, unit: &str| if n > 0 { format!("{n} {unit}") } else { "?".into() };
+        let most = models::forms(app.models(), m).last().map_or(0, |m| m.context);
+        let context = if most > 0 { format!("{} context", models::show_context(most)) } else { String::new() };
         p.line(vec![
             (Accent, if here { p.s.pointer } else { " " }),
-            (if here { AccentBold } else { Plain }, &format!(" {} {name}{pad}", if chosen { p.s.tick } else { " " })),
-            (Dim, &format!("  {:>7}  {:>10}", figure(m.size_gb, "GB"), figure(m.tok_s, "tok/s"))),
+            (
+                if here { AccentBold } else { Plain },
+                &format!(" {} {}", if i == chosen { p.s.tick } else { " " }, cell(models::family(m), names)),
+            ),
+            (Dim, &format!("  {}", cell(&m.quant, quants))),
+            (Dim, &format!("  {:>7}  {:>10}  {context:>13}", figure(m.size_gb, "GB"), figure(m.tok_s, "tok/s"))),
         ]);
+    }
+    if let Some(m) = kinds.get(at).filter(|m| !m.title.is_empty()) {
+        p.blank();
+        let maker = if m.maker.is_empty() { String::new() } else { format!(" by {}", m.maker) };
+        let parameters = if m.parameters.is_empty() { String::new() } else { format!(", {} parameters", m.parameters) };
+        p.line(vec![(Bold, &fit(&m.title, 50, p.s.more)), (Dim, &fit(&format!("{maker}{parameters}"), 50, p.s.more))]);
+        p.text(Plain, &m.about);
     }
     p.keys(&[("Enter", "to choose"), (p.s.up_down, "to move"), ("Esc", "to go back")]);
 }
@@ -598,9 +717,132 @@ fn folder(p: &mut Sheet, typed: &str, found: &[String], at: usize) {
     if !super::app::expand(typed).is_dir() {
         p.hint(Some(false), "There is no folder with this name yet");
     }
-    let (left, right) = p.s.left_right.split_at(p.s.left_right.find(['→', 'r']).unwrap_or(0));
-    let left = left.trim_end_matches('/');
+    let (left, right) = sides(p.s);
     p.keys(&[("Enter", "to use it"), (p.s.up_down, "choose"), (right, "open"), (left, "go up"), ("Esc", "back")]);
+}
+
+/// The chats on this computer, as Claude Code shows them with --resume.
+fn history(p: &mut Sheet, app: &App, typed: &str, at: usize, here: bool, preview: bool) {
+    let found = app.fitting(typed, here);
+    let count = if found.is_empty() { String::new() } else { format!("  {} of {}", at + 1, found.len()) };
+    p.line(vec![(Bold, "Go on with a chat"), (Dim, &count)]);
+    if preview && let Some(chat) = found.get(at) {
+        return what_was_said(p, app, chat);
+    }
+    let search = if typed.is_empty() { "type to search" } else { "" };
+    p.line(vec![(Accent, p.s.pointer), (Plain, " "), (Plain, typed), (Accent, p.s.cursor), (Dim, search)]);
+    p.blank();
+    if found.is_empty() {
+        let none = match (typed.is_empty(), here) {
+            (false, _) => "No chat fits that.",
+            (true, true) => "There are none in this folder yet.",
+            (true, false) => "There are none yet. Start one, and it will be here the next time.",
+        };
+        p.line(vec![(Dim, none)]);
+    }
+    let room = (p.rows.saturating_sub(p.lines.len() + 4) / 3).max(1);
+    let from = (at + 1).saturating_sub(room);
+    for (i, chat) in found.iter().enumerate().skip(from).take(room) {
+        let pointed = i == at;
+        p.line(vec![
+            (Accent, if pointed { p.s.pointer } else { " " }),
+            (if pointed { AccentBold } else { Plain }, &format!(" {}", fit(&chat.title, p.columns - 2, p.s.more))),
+        ]);
+        let about = fit(&about_chat(p, app, chat), p.columns - 2, p.s.more);
+        p.line(vec![(Dim, &format!("  {about}"))]);
+        p.blank();
+    }
+    match &app.note {
+        Some((_, text)) => {
+            p.line(vec![(Warn, p.s.warning), (Plain, &format!(" {}", fit(text, p.columns - 2, p.s.more)))])
+        }
+        None => p.blank(),
+    }
+    let folders = if here { "all folders" } else { "only this folder" };
+    while p.lines.pop_if(|l| l.is_empty()).is_some() {}
+    let (_, right) = sides(p.s);
+    p.keys(&[("Enter", "to go on"), (right, "preview"), ("Ctrl+A", folders), ("Esc", "back")]);
+}
+
+/// "2 hours ago · Claude Code · main · 1.2 MB · ~/code/website"
+fn about_chat(p: &Sheet, app: &App, chat: &Found) -> String {
+    let size = match chat.bytes {
+        b if b < 1 << 20 => format!("{} KB", (b >> 10).max(1)),
+        b => format!("{:.1} MB", b as f64 / (1 << 20) as f64),
+    };
+    let mut parts = vec![ago(app.now - chat.when), chat.tool.title().into()];
+    parts.extend((!chat.branch.is_empty()).then(|| chat.branch.clone()));
+    parts.extend([size, shorten(&chat.folder)]);
+    parts.extend((chat.place != Place::Sandbox).then(|| "no sandbox".into()));
+    parts.join(&format!(" {} ", p.s.bullet))
+}
+
+fn ago(seconds: i64) -> String {
+    let (n, unit) = match seconds {
+        ..60 => return "just now".into(),
+        60..3600 => (seconds / 60, "minute"),
+        3600..86400 => (seconds / 3600, "hour"),
+        86400..2_592_000 => (seconds / 86400, "day"),
+        _ => (seconds / 2_592_000, "month"),
+    };
+    format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" })
+}
+
+fn what_was_said(p: &mut Sheet, app: &App, chat: &Found) {
+    p.line(vec![(AccentBold, &fit(&chat.title, p.columns, p.s.more))]);
+    p.line(vec![(Dim, &fit(&about_chat(p, app, chat), p.columns, p.s.more))]);
+    p.blank();
+    // The end matters most, so the first ones give way.
+    let room = p.rows.saturating_sub(p.lines.len() + 3);
+    let each = (room / chat.talk.len().max(1)).clamp(2, 6) - 1;
+    let shown = (room / (each + 1)).max(1);
+    for (user, text) in chat.talk.iter().skip(chat.talk.len().saturating_sub(shown)) {
+        said(p, *user, text, each);
+        p.blank();
+    }
+    p.lines.pop_if(|l| l.is_empty());
+    let (left, _) = sides(p.s);
+    p.keys(&[("Enter", "to go on with it"), (left, "back to the list")]);
+}
+
+/// Something the user or the tool said, on at most so many lines.
+fn said(p: &mut Sheet, user: bool, text: &str, lines: usize) {
+    let before = p.lines.len();
+    let columns = p.columns.min(86) - 5;
+    let mut rest = text;
+    for i in 0..lines {
+        let last = i + 1 == lines;
+        let piece = if last { fit(rest, columns, p.s.more) } else { first_words(rest, columns) };
+        let who = if i > 0 {
+            ""
+        } else if user {
+            "You"
+        } else {
+            "It"
+        };
+        p.line(vec![(Dim, &format!("{who:<5}")), (if user { Bold } else { Plain }, piece.trim())]);
+        if last || piece.len() >= rest.len() {
+            break;
+        }
+        rest = &rest[piece.len()..];
+    }
+    debug_assert!(p.lines.len() - before <= lines);
+}
+
+/// As many whole words from the start as fit.
+fn first_words(text: &str, columns: usize) -> String {
+    if width(text) <= columns {
+        return text.into();
+    }
+    let start = fit(text, columns, "");
+    let end = start.rfind(' ').filter(|at| *at > 0).map_or(start.len(), |at| at + 1);
+    text[..end].into()
+}
+
+/// The keys left and right, apart.
+fn sides(s: &Symbols) -> (&'static str, &'static str) {
+    let (left, right) = s.left_right.split_at(s.left_right.find(['→', 'r']).unwrap_or(0));
+    (left.trim_end_matches('/'), right)
 }
 
 fn more(p: &mut Sheet, app: &App, at: usize) {
@@ -629,7 +871,7 @@ fn keys(p: &mut Sheet) {
         ("Enter", "start, or do what the row says"),
         ("Up, Down, j, k", "move"),
         ("Left, Right, Space", "change a choice"),
-        ("p m t s a c f", "PC, model, tool, sandbox, approval, chat, folder"),
+        ("p m t f s a c", "PC, model, tool, folder, sandbox, approval, your chats"),
         ("?  q", "more, quit"),
     ] {
         p.line(vec![(Plain, &format!("  {key:<22}")), (Dim, what)]);

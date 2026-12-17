@@ -3,6 +3,7 @@
 //! change, run the tests with UPDATE_SCREENS=1 and look at the difference.
 
 use super::*;
+use crate::agent::Chat;
 use crate::run::Mode;
 use crate::{
     config::{Last, Login},
@@ -107,7 +108,7 @@ fn main_page() {
 fn a_pc_with_several_models() {
     let mut a = app(Page::Main);
     let pcs = a.pcs.as_mut().unwrap();
-    let m = |name: &str, size_gb, tok_s| Model { name: name.into(), size_gb, tok_s };
+    let m = |name: &str, size_gb, tok_s| Model { name: name.into(), size_gb, tok_s, ..Model::default() };
     pcs[0].models = vec![m("qwen4", 34, 690), m("deepseek", 260, 27), m("new", 12, 0)];
     pcs[0].context = 262144;
     assert_eq!(a.options().model.as_deref(), Some("qwen4"), "the first is the usual one");
@@ -166,6 +167,125 @@ fn other_pages() {
     check("failed", &app(Page::Tell { good: false, title: "Claude Code could not be started".into(), text }));
 }
 
+fn chats() -> Vec<Found> {
+    let chat = |id: &str, tool, title: &str, folder: &str, hours: i64, bytes| {
+        Found {
+        tool,
+        place: Place::Sandbox,
+        chat: Chat::one(id).unwrap(),
+        title: title.into(),
+        folder: folder.into(),
+        branch: if tool == Tool::Opencode { String::new() } else { "main".into() },
+        when: 1_000_000 - hours * 3600,
+        bytes,
+        talk: vec![
+            (true, "The login page shows an error after the password was changed. Can you find out why?".into()),
+            (false, "The session cookie keeps the old key. I changed `renew()` so that it makes a new one, and added a test for it. All 48 tests pass.".into()),
+            (true, "Great, now write the release notes".into()),
+            (false, "They are in CHANGELOG.md, under 2.4.".into()),
+        ],
+    }
+    };
+    let mut all = vec![
+        chat("1a", Tool::Claude, "Repair the login after a password change", "/home/alice/code/website", 2, 1_340_000),
+        chat("2b", Tool::Codex, "Add a dark theme to the settings page", "/home/alice/code/website", 26, 220_000),
+        chat("ses_3", Tool::Opencode, "Why is the import so slow?", "/home/alice/code/importer", 75, 64_000),
+        chat("4d", Tool::Claude, "Plan the move to the new database", "/home/alice/code/importer", 900, 3_900_000),
+    ];
+    all[3].place = Place::Separate;
+    all
+}
+
+#[test]
+fn looking_through_the_chats() {
+    let mut a = app(Page::Main);
+    assert_eq!(press(&mut a, &[KeyCode::Up, KeyCode::Right]), Some(Do::ReadChats));
+    assert_eq!(a.row, Row::Chat);
+    (a.chats, a.now) = (chats(), 1_000_000);
+    let list = || Page::Chats { typed: Field::default(), at: 0, here: false, preview: false };
+    a.page = list();
+    check("chats", &a);
+    press(&mut a, &[KeyCode::Right]);
+    check("chats-preview", &a);
+    press(&mut a, &[KeyCode::Left]);
+    "importer slow".chars().for_each(|c| drop(a.key(KeyCode::Char(c))));
+    check("chats-search", &a);
+    press(&mut a, &[KeyCode::Enter]);
+    assert!(text(&a, 80, 24).contains("not there any more"), "its folder does not exist");
+    press(&mut a, &[KeyCode::Esc]);
+    a.toggle_here();
+    assert_eq!(a.fitting("", true).len(), 2);
+
+    // Picking one takes over all it was made with.
+    let dir = fleet_common::files::temp_dir(&std::env::temp_dir(), "spr-test-").unwrap();
+    a.chats.iter_mut().for_each(|c| c.folder = dir.clone());
+    a.page = list();
+    press(&mut a, &[KeyCode::Down, KeyCode::Enter]);
+    let o = a.options();
+    assert_eq!((o.tool, o.mode, o.chat, &o.dir), (Tool::Codex, SAFE, Chat::one("2b").unwrap(), &dir));
+    a.folder = "/home/alice/code/website".into();
+    assert_eq!(a.options().chat, Chat::New, "it belongs to its folder");
+    let mut picked = chats().remove(0);
+    picked.folder = a.folder.clone();
+    (a.tool, a.chat) = (Tool::Claude, Picked::One(Box::new(picked)));
+    check("main-chat", &a);
+    press(&mut a, &[KeyCode::Left]);
+    assert_eq!(a.options().chat, Chat::New);
+    a.page = list();
+    press(&mut a, &[KeyCode::Down, KeyCode::Down, KeyCode::Down, KeyCode::Enter]);
+    assert_eq!(a.options().mode, Mode::Open { my_settings: false }, "it was made without a sandbox");
+    std::fs::remove_dir(dir).unwrap();
+    a.chats.clear();
+    a.page = list();
+    check("chats-none", &a);
+}
+
+#[test]
+fn quantization_and_context() {
+    use fleet_common::api::Speed;
+    let mut a = app(Page::Main);
+    let form = |name: &str, quant: &str, size_gb, context: u64, speeds: &[(u64, u32, u32, i64)]| Model {
+        name: name.into(),
+        family: "qwen4".into(),
+        quant: quant.into(),
+        size_gb,
+        tok_s: speeds.first().map_or(0, |s| s.1),
+        context: context * 1024,
+        title: "Qwen4 35B A3B".into(),
+        maker: "Alibaba".into(),
+        parameters: "35B".into(),
+        about: "Quick all-round coding; small edits, questions, scripts.".into(),
+        speeds: speeds
+            .iter()
+            .map(|&(c, tok_s, read_tok_s, vram_mib)| Speed { context: c * 1024, tok_s, read_tok_s, vram_mib })
+            .collect(),
+    };
+    let q3 = [(4, 160, 3000, 18_000), (64, 140, 2800, 19_000), (128, 110, 2500, 20_500), (256, 50, 1900, 23_900)];
+    a.pcs.as_mut().unwrap()[0].models = vec![
+        form("qwen4", "Q3_XXS", 17, 256, &q3),
+        form("qwen4-q4", "Q4_XS", 21, 128, &[]),
+        form("qwen4-q4-64k", "Q4_XS", 21, 64, &[]),
+    ];
+    a.row = Row::Context;
+    assert_eq!(a.context_length(), 128 * 1024, "what is recommended");
+    check("main-context", &a);
+    press(&mut a, &[KeyCode::Right]);
+    check("main-context-more", &a);
+    press(&mut a, &[KeyCode::Right]);
+    assert_eq!((a.options().model.as_deref(), a.options().context), (Some("qwen4"), Some(256 * 1024)));
+    press(&mut a, &[KeyCode::Right]);
+    assert_eq!(a.context_length(), 256 * 1024, "there is no more");
+    press(&mut a, &[KeyCode::Up, KeyCode::Right]);
+    check("main-quant", &a);
+    assert_eq!((a.options().model.as_deref(), a.options().context), (Some("qwen4-q4"), Some(128 * 1024)));
+    press(&mut a, &[KeyCode::Down, KeyCode::Left, KeyCode::Left]);
+    assert_eq!((a.options().model.as_deref(), a.options().context), (Some("qwen4-q4-64k"), Some(64 * 1024)));
+    let next = App::new(PLAIN, Page::Main, a.last(), ".".into());
+    assert_eq!((next.quant.as_str(), next.context), ("Q4_XS", Some(64 * 1024)));
+    press(&mut a, &[KeyCode::Up, KeyCode::Up, KeyCode::Enter]);
+    check("models-quants", &a);
+}
+
 #[test]
 fn a_small_window_says_so() {
     assert!(text(&app(Page::Main), 60, 20).contains("60 by 20"));
@@ -222,11 +342,11 @@ fn choices_end_up_in_the_options() {
     let mut a = app(Page::Main);
     press(&mut a, &[Down, Down, Down, Down, Down, Up, Up, Up, Up, Up]);
     assert_eq!((a.pc.as_str(), a.row, a.options().mode), ("gaming-pc", Row::Pc, SAFE), "moving changes nothing");
-    press(&mut a, &[Right, Down, Down, Right, Down, Down, Right, Down, Right, Down, Right, Down]);
+    press(&mut a, &[Right, Down, Down, Right, Down, Down, Right, Down, Right, Down, Down]);
     let o = a.options();
     assert_eq!(o.pc.as_deref(), Some("office-pc"));
     assert_eq!((o.tool, o.mode), (Tool::Opencode, Mode::Open { my_settings: true }));
-    assert_eq!(o.extra, ["--continue"]);
+    assert_eq!(o.chat, Chat::New);
     press(&mut a, &[Down]);
     assert_eq!(a.row, Row::Pc, "and round again");
     press(&mut a, &[Left, Left]);

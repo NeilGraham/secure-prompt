@@ -1,4 +1,3 @@
-
   Secure Prompt 1.0.0  ·  alice
 
   You are alice on home. Choose a password for this computer

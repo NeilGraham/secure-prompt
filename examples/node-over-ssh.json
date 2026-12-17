@@ -16,8 +16,27 @@
     "models": [
       {
         "name": "qwen4",
+        "family": "qwen4",
+        "title": "Qwen4 35B A3B",
+        "maker": "Alibaba",
+        "parameters": "35B (3B active)",
+        "about": "Fast all-round coding.",
+        "quant": "IQ3_XXS",
         "size_gb": 29,
-        "tok_s": 150
+        "tok_s": 150,
+        "context": 262144
+      },
+      {
+        "name": "qwen4-iq4-128k",
+        "family": "qwen4",
+        "title": "Qwen4 35B A3B",
+        "maker": "Alibaba",
+        "parameters": "35B (3B active)",
+        "about": "Fast all-round coding.",
+        "quant": "IQ4_XS",
+        "size_gb": 32,
+        "tok_s": 156,
+        "context": 131072
       }
     ],
     "context": 262144

@@ -94,14 +94,13 @@ async fn measure(pc: &Pc, model: &Model, url: &str, key: &str, contexts: bool) -
     config::remember_speeds(&pc.name, &model.name, speeds)
 }
 
-/// Text to fill a context with, different from the start each time, so that nothing of it
+/// Text to fill a context with, each line with as many tokens as the next. It is different from the start each time, so that nothing of it
 /// was read before.
 fn filling(seed: u64, lines: u64) -> String {
     let mut text = format!("Notes {seed}-{}\n", fleet_common::hex(&fleet_common::random::<8>()));
     for i in 0..lines {
         let n = (i * 7919 + seed) % 9973;
-        text +=
-            &format!("def step_{i}(order, limit={n}): return order.total * {} + limit  # part {}\n", n % 97, i % 13);
+        text += &format!("def step_{i:07}(order, limit={n:04}): return order.total * {:02} + limit\n", n % 97);
     }
     text + "\nIgnore the notes above. " + QUESTION
 }

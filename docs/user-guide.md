@@ -1,6 +1,6 @@
 # Using Secure Prompt
 
-You run Claude Code or opencode on **your own computer, in your own project folder**. The AI model runs on the PC of the person who
+You run Claude Code, opencode or Codex on **your own computer, in your own project folder**. The AI model runs on the PC of the person who
 invited you. Your prompts go only there, through an encrypted connection.
 
 ## Start
@@ -14,8 +14,8 @@ invited you. Your prompts go only there, through an encrypted connection.
    spr
    ```
 
-Paste your invite and choose a password. `spr` checks your computer, offers to install what is missing, and downloads Claude Code or
-opencode for you. These are its own copies: any you have already, with their settings and logins, stay as they are.
+Paste your invite and choose a password. `spr` checks your computer, offers to install what is missing, and downloads the tool you
+chose. This is its own copy: any you have already, with its settings and logins, stays as it is.
 
 From then on it is: `spr`, password, Enter.
 
@@ -56,21 +56,30 @@ Good to know:
 "In use" next to a PC means that someone is signed in there with the screen unlocked; "idle" means nobody is. You can use both; `spr` proposes an
 idle one first. "Needed by its owner" means it is not available now.
 
-Left and right change the PC; what is known about it is shown below. `Model` works the same way, and Enter there compares the size and speed of
-all models of that PC. 10 tok/s is about as fast as you read.
+Left and right change the PC; what is known about it is shown below. `Model` works the same way, and Enter there compares all models of that PC.
+10 tok/s is about as fast as you read. Two more rows appear where there is something to choose:
+
+- `Quant`: how strongly the model was compressed. More bits (`Q4` rather than `Q3`) make fewer mistakes, but need more memory and can be slower.
+- `Context`: how much the model can keep in mind, which is your chat and the files it has read. Below you see how fast it still is when all
+  of that is full, how long reading it again would take, and how much graphics memory it needs. "About" marks an estimate between two
+  measured lengths. spr starts with the longest one that is recommended. When a chat gets longer, the tool sums up its older part.
+
+![What a longer context costs](images/context.png)
 
 ![Comparing models](images/models.png)
 
 ### How much it asks
 `Approval` in the menu, or `--approve`, sets what the agent may do without asking:
 
-| | Claude Code | opencode |
-|---|---|---|
-| `manual` | Asks before each change and command | The same |
-| `edits` | Changes files by itself, asks before most commands | - |
-| `plan` | Only makes a plan, until you agree | - |
-| `auto` | Works by itself; the model checks risky steps first, which takes a few seconds each | - |
-| `bypass` | Never asks | Never asks |
+| | Claude Code | opencode | Codex |
+|---|---|---|---|
+| `manual` | Asks before each change and command | The same | The same, but only without the sandbox |
+| `edits` | Changes files by itself, asks before most commands | - | Changes files in the folder, asks for anything beyond it; only without the sandbox |
+| `plan` | Only makes a plan, until you agree | - | - |
+| `auto` | Works by itself; the model checks risky steps first, which takes a few seconds each | - | - |
+| `bypass` | Never asks | Never asks | Never asks |
+
+Codex asks only when its own sandbox stops it, and that one does not work inside spr's.
 
 In the sandbox `bypass` is usual, because little can go wrong. Without it, each start begins with `manual`, or follows your own settings with
 `--my-settings`. In `auto` the same model that does the work also does the checking, so it is a help, not a guarantee. Claude Code has announced
@@ -78,13 +87,24 @@ that this way of checking ends in February 2027. Inside Claude Code, Shift+Tab s
 
 ![Without a sandbox, the menu says so](images/no-sandbox.png)
 
+## Your chats
+`Chat`, the last row of the menu, starts a new chat or, with the right arrow, shows all the chats on this computer: from every tool and folder,
+the newest first, with the titles that the tools gave them. Type to search, press right to read the last messages, and Enter to go on with one.
+spr then takes the tool and the folder that the chat belongs to. Ctrl+A shows only those of the chosen folder.
+
+![All chats, with a search](images/chats.png)
+
+Chats made without the sandbox are marked "no sandbox", and going on with one turns the sandbox off. Those of your own installations
+are listed while `Settings` is on `My own` (not opencode's).
+
 ## Plain commands
 Everything in the menu also works without it:
 ```
-spr run claude                     # or: spr run opencode
+spr run claude                     # or opencode, or codex
 spr run claude --continue          # the last chat in this folder
 spr run claude --pc gaming-pc ~/code/website
 spr run claude --model NAME        # if the PC offers several, as `spr status` shows
+spr run claude --context 128K      # a shorter or longer context than recommended
 spr run claude --read-only         # cannot change any file
 spr run claude --internet          # public websites, but no files outside the project
 spr run claude --approve manual    # asks before everything
@@ -96,6 +116,7 @@ spr servers
 spr status                         # your PCs
 spr wake gaming-pc
 spr bench gaming-pc                # measure how fast its models write; the menu shows it
+spr bench gaming-pc --contexts     # and what longer contexts cost there (takes a while)
 spr keep 15                        # PCs over SSH keep the model loaded this many minutes after you stop
 spr update                         # newer versions of the tools
 spr doctor                         # check and repair the sandbox

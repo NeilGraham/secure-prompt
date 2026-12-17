@@ -60,6 +60,8 @@ pub fn find(vault: &Vault, own: bool) -> Result<Vec<Found>> {
             for (_, when, data) in tree.files().filter(|(path, ..)| is_chat(tool, path)) {
                 read(tool, Place::Sandbox, when as i64, data.len() as u64, data, &mut all);
             }
+            let names = tree.files().find(|(path, ..)| *path == Path::new("codex").join(CODEX_NAMES));
+            names.into_iter().for_each(|(.., data)| take_names(data, &mut all));
         }
         // Outside, Claude Code's and Codex' folders are not inside one for the session.
         let inner = if tool == Tool::Opencode { "" } else { tool.name() };
@@ -68,8 +70,24 @@ pub fn find(vault: &Vault, own: bool) -> Result<Vec<Found>> {
             look_in(tool, Place::Own, &config::home().join(format!(".{}", tool.name())), Path::new(inner), &mut all);
         }
     }
+    for dir in [agent::open_dir(Tool::Codex), config::home().join(".codex")] {
+        take_names(&std::fs::read(dir.join(CODEX_NAMES)).unwrap_or_default(), &mut all);
+    }
     all.sort_by_key(|c| -c.when);
     Ok(all)
+}
+
+/// Where Codex notes the titles that it gives its chats, a line for each.
+const CODEX_NAMES: &str = "session_index.jsonl";
+
+fn take_names(index: &[u8], all: &mut [Found]) {
+    for line in index.split(|b| *b == b'\n').filter_map(|l| serde_json::from_slice::<Value>(l).ok()) {
+        let (Some(id), Some(name)) = (line["id"].as_str(), line["thread_name"].as_str()) else { continue };
+        let this = |c: &&mut Found| c.tool == Tool::Codex && matches!(&c.chat, Chat::One(one) if one == id);
+        if let Some(chat) = all.iter_mut().find(this).filter(|_| !name.trim().is_empty()) {
+            chat.title = one_line(name);
+        }
+    }
 }
 
 /// Whether a file, named as in a session's folder, holds a chat.
@@ -320,6 +338,9 @@ mod tests {
         ];
         let found = one(Tool::Codex, &lines(&chat)).unwrap();
         assert_eq!((&found.title[..], &found.branch[..], found.talk.len()), ("Add a test", "dev", 2));
+        let mut all = vec![found];
+        take_names(b"{\"id\": \"01a\", \"thread_name\": \"Test the login\"}\nbroken\n", &mut all);
+        assert_eq!(all[0].title, "Test the login");
         chat[0]["payload"]["source"] = json!({"subagent": "review"});
         assert!(one(Tool::Codex, &lines(&chat)).is_none());
     }

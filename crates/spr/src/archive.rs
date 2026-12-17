@@ -97,8 +97,8 @@ impl Tree {
         })
     }
 
-    pub fn remove(&mut self, dir: &str) {
-        self.0.retain(|path, _| !path.starts_with(dir));
+    pub fn keep(&mut self, wanted: impl Fn(&Path) -> bool) {
+        self.0.retain(|path, _| wanted(path));
     }
 
     pub fn pack(&self) -> Result<Vec<u8>> {

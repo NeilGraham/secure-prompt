@@ -293,13 +293,25 @@ fn codex_model(m: &Model) -> Value {
     }]})
 }
 
+/// The part of Codex' settings in which it notes the folders that the user trusts.
+fn trusted_folders(config: &str) -> String {
+    let mut inside = false;
+    let lines = config.lines().filter(|line| {
+        if line.starts_with('[') {
+            inside = line.starts_with("[projects.");
+        }
+        inside
+    });
+    lines.map(|line| format!("{line}\n")).collect()
+}
+
 /// Puts Codex' settings into a folder of its own.
-fn codex_folder(dir: &Path, m: &Model, mut settings: Vec<(String, Value)>) -> Result<Env> {
+fn codex_folder(dir: &Path, m: &Model, mut settings: Vec<(String, Value)>, keep: &str) -> Result<Env> {
     let catalog = dir.join("models.json");
     write_json(&catalog, &codex_model(m))?;
     settings.push(("model_catalog_json".into(), json!(catalog)));
     let lines = settings.iter().map(|(name, value)| format!("{name} = {value}\n")).collect::<String>();
-    files::write(&dir.join("config.toml"), lines.as_bytes())?;
+    files::write(&dir.join("config.toml"), (lines + keep).as_bytes())?;
     Ok(vec![pair("CODEX_HOME", dir), pair(CODEX_KEY, &m.key)])
 }
 
@@ -352,6 +364,22 @@ fn claude_first_run(dir: &Path) -> Result<()> {
     let state = dir.join(".claude.json");
     if !state.exists() {
         write_json(&state, &json!({"hasCompletedOnboarding": true, "theme": "dark"}))?;
+    }
+    Ok(())
+}
+
+/// Skips the question whether to trust the folder: here it is the sandbox that keeps what is
+/// in there from doing harm.
+fn claude_trusts(dir: &Path, project: &Path) -> Result<()> {
+    let path = dir.join(".claude.json");
+    let mut state: Value = serde_json::from_slice(&std::fs::read(&path)?).unwrap_or(Value::Null);
+    if !state.is_object() {
+        return Ok(()); // not something to repair here
+    }
+    let folder = &mut state["projects"][&*project.to_string_lossy()];
+    if folder.is_null() || folder.is_object() {
+        folder["hasTrustDialogAccepted"] = true.into();
+        write_json(&path, &state)?;
     }
     Ok(())
 }
@@ -479,6 +507,7 @@ pub fn secure(
             });
             write_json(&dir.join("settings.json"), &settings)?;
             claude_first_run(&dir)?;
+            claude_trusts(&dir, project)?;
             env.push(pair("CLAUDE_CONFIG_DIR", &dir));
             env.push(pair("CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL", "1"));
             env.extend(claude_env(m));
@@ -520,15 +549,21 @@ pub fn secure(
             if let Some(address) = &around.search {
                 settings.extend(codex_search(address)?);
             }
-            env.extend(codex_folder(&dir, m, settings)?);
+            env.extend(codex_folder(&dir, m, settings, "")?);
             files::write(&dir.join("AGENTS.md"), around.told().as_bytes())?;
         }
     }
     Ok(Start { env, args })
 }
 
-/// Folders in the session that are not worth keeping.
-pub const NOT_KEPT: [&str; 4] = ["tmp", "cache", "codex/.tmp", "codex/shell_snapshots"];
+/// Whether something in the session's folder is worth keeping.
+pub fn kept(path: &Path) -> bool {
+    const NOT: [&str; 5] = ["tmp", "cache", "codex/.tmp", "codex/tmp", "codex/shell_snapshots"];
+    // Codex notes there where its chats are, and the next session has another folder. It
+    // makes them again from the chats.
+    let noted = ["codex/state_", "codex/logs_"];
+    !NOT.iter().any(|dir| path.starts_with(dir)) && !noted.iter().any(|n| path.to_string_lossy().starts_with(n))
+}
 
 /// Without the sandbox: the internet, web search and all files. By default with settings and
 /// history of its own, kept by spr; or with the user's.
@@ -591,7 +626,8 @@ pub fn open(tool: Tool, m: &Model, my_settings: bool, approval: Approval, search
                 args.extend(settings.iter().flat_map(|(name, value)| ["-c".into(), format!("{name}={value}")]));
             } else {
                 files::create_dir(&dir)?;
-                env.extend(codex_folder(&dir, m, settings)?);
+                let before = std::fs::read_to_string(dir.join("config.toml")).unwrap_or_default();
+                env.extend(codex_folder(&dir, m, settings, &trusted_folders(&before))?);
             }
         }
     }
@@ -618,6 +654,13 @@ mod tests {
     }
 
     #[test]
+    fn codex_remembers_trusted_folders() {
+        let config = "model = \"a\"\n[projects.\"/p\"]\ntrust_level = \"trusted\"\n\n[tui]\nx = 1\n";
+        assert_eq!(trusted_folders(config), "[projects.\"/p\"]\ntrust_level = \"trusted\"\n\n");
+        assert_eq!(trusted_folders("model = \"a\"\n"), "");
+    }
+
+    #[test]
     fn secure_mode_hides_the_web_and_names_only_our_model() {
         let dir = files::temp_dir(&std::env::temp_dir(), "spr-test-").unwrap();
         let m = Model { url: "http://127.0.0.1:1".into(), key: "k".into(), name: "qwen4".into(), context: 4096 };
@@ -627,6 +670,8 @@ mod tests {
         assert_eq!(get("ANTHROPIC_BASE_URL"), Some("http://127.0.0.1:1"));
         assert_eq!(get("ANTHROPIC_DEFAULT_OPUS_MODEL"), Some("qwen4"));
         assert_eq!(get("CLAUDE_CONFIG_DIR"), dir.join("claude").to_str());
+        let state: Value = serde_json::from_slice(&std::fs::read(dir.join("claude/.claude.json")).unwrap()).unwrap();
+        assert!(state["projects"]["/p"]["hasTrustDialogAccepted"] == true && state["hasCompletedOnboarding"] == true);
         let told = std::fs::read_to_string(dir.join("claude/rules/sandbox.md")).unwrap();
         assert!(told.contains("No internet") && told.contains("only the project folder can be changed"));
         assert!(start.args.contains(&told));

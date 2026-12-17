@@ -30,7 +30,7 @@ common tools, because a web page could talk the agent into sending out what it c
 `spr doctor` tries the known ways out and must report PASS.
 
 ## The tools
-`spr` downloads Claude Code and opencode only when you say so, over HTTPS from their makers, and compares them with the checksums published
+`spr` downloads Claude Code, opencode and Codex only when you say so, over HTTPS from their makers, and compares them with the checksums published
 there. Their own updating is off. opencode's search program (ripgrep) is fetched by opencode itself at that moment. An agent in the sandbox can
 change none of these files, so it cannot plant something that runs later outside.
 

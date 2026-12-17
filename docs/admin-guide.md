@@ -33,9 +33,19 @@ fleet-admin node add gaming-pc --address 100.64.0.21:8443 --mac 02:00:00:00:00:0
 - **Wake-on-LAN:** turn it on in the BIOS and for the network card, and turn off Fast Startup on Windows.
 
 **Several models on one PC:** list them in the engine's own config and, with the same names, under `models` in `node.json`; the first is the
-usual one. People choose in the menu or with `--model`. Basalt loads one at a time and switches when asked for another, which takes as long as loading it.
-`size_gb` and `tok_s` are for people to compare (`spr bench` measures the speed).
-`context` is one figure for all, so give every model at least that much.
+usual one. People choose in the menu or with `--model`. The engine loads one at a time and switches when asked for another, which takes as long as
+loading it. For llama.cpp that takes its router: see `examples/llama-models.ini`.
+
+What each entry can have, all but the name optional:
+
+| | |
+|---|---|
+| `name` | What the engine calls it |
+| `title`, `maker`, `parameters`, `about` | For people, such as "Qwen4 35B A3B", "Alibaba", "35B (3B active)", and what it is good at |
+| `family`, `quant` | Entries with the same `family` are shown as one model. With different `quant`s, people can choose the quantization |
+| `context` | The longest context of this entry; without it, `context` of the engine counts. With entries of the same `quant` for different lengths, `spr` takes the shortest that is long enough for what was chosen |
+| `size_gb`, `tok_s` | To compare; `spr bench NAME` measures the speed |
+| `speeds` | What a longer context costs. `spr bench NAME --contexts` measures it and prints this line. The menu estimates the lengths in between, and recommends the longest one that still has half of the best speed |
 
 Users see whether someone is signed in at the PC with the screen unlocked; `"show_presence": false` under `owner` turns that off.
 

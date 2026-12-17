@@ -5,7 +5,7 @@
 //! part the agent can see and write.
 
 use crate::{
-    agent::NOT_KEPT,
+    agent,
     archive::Tree,
     sandbox,
     tools::{self, Tool},
@@ -73,7 +73,6 @@ impl Session {
 
     fn save(&self, vault: &Vault) -> Result<()> {
         let mut tree = Tree::read(&self.data())?;
-        NOT_KEPT.iter().for_each(|dir| tree.remove(dir));
         let _lock = vault.lock()?;
         // Another session of the same tool ended meanwhile: keep what it added.
         if vault.version(&self.note.tool) != self.note.from
@@ -81,6 +80,7 @@ impl Session {
         {
             tree.merge(Tree::unpack(&sealed)?);
         }
+        tree.keep(agent::kept);
         vault.put(&self.note.tool, &tree.pack()?)
     }
 }

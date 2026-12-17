@@ -38,4 +38,4 @@ jobs:
           name: downloads
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/pack/* --repo "$GITHUB_REPOSITORY" --title "Secure Prompt $GITHUB_REF_NAME" --notes-file docs/release-notes.md --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" dist/pack/* --repo "$GITHUB_REPOSITORY" --title "spr $GITHUB_REF_NAME" --notes-file docs/release-notes.md --verify-tag

@@ -1,24 +1,24 @@
 
-  Secure Prompt 1.0.0  ·  alice
+  ◆ Secure Prompt 1.0.0  ·  alice
 
-  ❯ PC          ● gaming-pc    ○ office-pc    ■ studio  ✓ · attic    × old-laptop
-
-    Tool      ✓ Claude Code    opencode    Codex    pi
-    Folder      /home/alice/code/website
-
-    Sandbox   ✓ On    Off
-    Edits     ✓ This folder    Nothing
-    Internet  ✓ Off    On
-    Approval    Manual    Accept edits    Plan    Auto  ✓ Bypass
-
-    Chat      ✓ New    Your chats →
-
-  ── PC ──────────────────────────────────────────────────────────────────────────────────────────────────────
-  Status     · off; it will be woken when you start  through home
-  Graphics   known when it is on
-  Memory     known when it is on
-  Processor  known when it is on
-  ────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  attic wakes up, then Claude Code starts in a sandbox without internet.
+  ╭─ Start ────────────────────────────────────────────────────────────────╮ ╭─ ▣ PC ────────────────────────────────╮
+  │ Computer and model ─────────────────────────────────────────────────── │ │  Status                               │
+  │ ❯ ▣ PC        ○ office-pc   ■ studio  ▐· attic▌  × old-laptop   4 of 5 │ │    · off; it will be woken when you   │
+  │                                                                        │ │    start  through home                │
+  │ Work ───────────────────────────────────────────────────────────────── │ │  Graphics                             │
+  │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │    known when it is on                │
+  │   ▤ Folder    /home/alice/code/website                                 │ │  Memory                               │
+  │                                                                        │ │    known when it is on                │
+  │ What it may do ─────────────────────────────────────────────────────── │ │  Processor                            │
+  │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │    known when it is on                │
+  │   ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected                   │ │                                       │
+  │   ⊕ Internet ▐○ Off▌  ⊕ On                                             │ │                                       │
+  │   ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌  │ │                                       │
+  │                                                                        │ │                                       │
+  │   ❝ Chat     ▐+ New▌  Your chats →                                     │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  ╰────────────────────────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯
+  ▶ attic wakes up, then Claude Code starts in a sandbox without internet.
 
   Enter to start · ↑↓ move · ←→ change · ? more · q quit

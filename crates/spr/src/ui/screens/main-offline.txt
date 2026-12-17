@@ -1,23 +1,23 @@
-  Secure Prompt 1.0.0  ·  alice
+  ◆ Secure Prompt 1.0.0  ·  alice
 
-  ❯ PC          None yet
+  Computer and model ─────────────────────────────────────────────────────────
+  ❯ ▣ PC        None yet
+  Work ───────────────────────────────────────────────────────────────────────
+    ❖ Tool     ▐Claude Code▌  opencode   Codex   pi
+    ▤ Folder    /home/alice/code/website
+  What it may do ─────────────────────────────────────────────────────────────
+    ◈ Sandbox  ▐✓ On▌  ▲ Off
+    ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected
+    ⊕ Internet ▐○ Off▌  ⊕ On
+    ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌
 
-    Tool      ✓ Claude Code    opencode    Codex    pi
-    Folder      /home/alice/code/website
-
-    Sandbox   ✓ On    Off
-    Edits     ✓ This folder    Nothing
-    Internet  ✓ Off    On
-    Approval    Manual    Accept edits    Plan    Auto  ✓ Bypass
-
-    Chat      ✓ New    Your chats →
-
-  ── PC ──────────────────────────────────────────────────────────────────────
-  The server cannot be reached. Is your network connected, for example
-  Tailscale? Trying again.
-
-
-  ────────────────────────────────────────────────────────────────────────────
+    ❝ Chat     ▐+ New▌  Your chats →
+  ╭─ ▣ PC ───────────────────────────────────────────────────────────────────╮
+  │  The server cannot be reached. Is your network connected, for example    │
+  │  Tailscale? Trying again.                                                │
+  │                                                                          │
+  │                                                                          │
+  ╰──────────────────────────────────────────────────────────────────────────╯
 
 
   Enter to start · ↑↓ move · ←→ change · ? more · q quit

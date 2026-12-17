@@ -6,7 +6,9 @@ use crate::{
     agent::{self, Approval, Chat, Model},
     chats,
     config::{self, SshPc},
-    doctor, models,
+    doctor,
+    editable::Editable,
+    models,
     pcs::{self, Pc},
     proxy::Proxy,
     sandbox, search,
@@ -57,6 +59,8 @@ pub struct Options {
     /// None: the usual one for the tool and mode.
     pub approval: Option<Approval>,
     pub dir: PathBuf,
+    /// Which parts of it can be changed, in the sandbox and without `read_only`; none: all.
+    pub editable: Option<Editable>,
     pub chat: Chat,
     /// Arguments for the agent itself.
     pub extra: Vec<String>,
@@ -200,12 +204,13 @@ async fn run_secure(o: &Options, a: &Account, proxy: Arc<Proxy>, mut model: Mode
     let session = Session::start(&a.vault, o.tool)?;
     let search = proxy.search_address("{url}");
     let Mode::Sandbox { read_only, internet } = o.mode else { bail!("not a sandbox") };
+    let editable = o.editable.as_ref().filter(|_| !read_only);
     let outcome = async {
         let (listener, port) = sandbox::listen(&session.root)?;
         model.url = format!("http://127.0.0.1:{port}");
         let server = tokio::spawn(http::serve(listener, None, move |req, _| proxy.clone().answer(req)));
         let search = search.map(|s| s.replace("{url}", &model.url));
-        let around = agent::Around { read_only, internet, search };
+        let around = agent::Around { read_only, editable: editable.cloned(), internet, search };
         let start = agent::secure(o.tool, &model, approval(o), &around, &o.dir, &session.data())?;
         let mut env = start.env;
         let program_dir = program.parent().context("program folder")?;
@@ -216,13 +221,23 @@ async fn run_secure(o: &Options, a: &Account, proxy: Arc<Proxy>, mut model: Mode
             args: [start.args, o.chat.args(o.tool), o.extra.clone()].concat(),
             project: &o.dir,
             read_only,
+            editable,
             internet,
             session: &session.root,
             port,
         };
         let can = if internet { "reaches public websites only" } else { "has no internet" };
-        let edits = if read_only { "cannot change any file" } else { "can change only this folder" };
+        let edits = match editable {
+            _ if read_only => "cannot change any file".into(),
+            Some(e) => format!("can change only what you chose: {}", e.words(6)),
+            None => "can change only this folder".into(),
+        };
         eprintln!("SANDBOX: {} {can}, and {edits}.", o.tool.title());
+        if let Some(e) = editable {
+            for path in e.parts(&sandbox::real(&o.dir))?.1 {
+                eprintln!("{path} is not there any more, so your choice for it does not count.");
+            }
+        }
         let mut command = sandbox::command(&job)?;
         command.env_clear().envs(env.clone()).current_dir(&o.dir);
         let code = wait_for(command).await;
@@ -338,6 +353,7 @@ fn run_in_wsl(o: &Options, over_ssh: Option<SshPc>, password: Option<String>) ->
     if let Mode::Sandbox { read_only, internet } = o.mode {
         args.extend(read_only.then(|| "--read-only".into()));
         args.extend(internet.then(|| "--internet".into()));
+        args.extend(o.editable.iter().filter(|_| !read_only).flat_map(Editable::args));
     }
     if let Some(a) = o.approval {
         args.extend(["--approve".into(), a.name().into()]);

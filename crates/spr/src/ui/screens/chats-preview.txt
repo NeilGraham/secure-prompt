@@ -1,4 +1,4 @@
-  Secure Prompt 1.0.0  ·  alice
+  ◆ Secure Prompt 1.0.0  ·  alice
 
   Go on with a chat  1 of 4
   Repair the login after a password change

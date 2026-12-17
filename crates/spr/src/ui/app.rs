@@ -6,6 +6,7 @@ use crate::{
     agent::{Approval, Chat},
     chats::{Found, Place},
     config::{self, Last, Login},
+    editable::{self, Editable, Entry, Selection},
     models,
     pcs::{Pc, State, Way},
     run::{Mode, Options},
@@ -17,7 +18,7 @@ use fleet_common::{
     api::{Invite, Model},
     room::{Limits, Over},
 };
-use std::{path::PathBuf, time::Duration};
+use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 
 /// A line the user types.
 #[derive(Clone, Default)]
@@ -73,6 +74,14 @@ pub enum Page {
     Folder {
         typed: Field,
         found: Vec<String>,
+        at: usize,
+    },
+    /// Which files and folders can be changed.
+    Paths {
+        /// In the project, as `Editable` names it; "" is the project itself.
+        dir: String,
+        found: Vec<Entry>,
+        /// 0 is the folder itself, then what is in it.
         at: usize,
     },
     /// The chats on this computer.
@@ -176,6 +185,15 @@ pub enum Row {
     Chat,
 }
 
+/// What the agent may change.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Edits {
+    Folder,
+    Nothing,
+    /// What the user selected for this folder.
+    Selected,
+}
+
 /// The chat to start with.
 #[derive(Clone, Debug)]
 pub enum Picked {
@@ -207,7 +225,9 @@ pub struct App {
     pub tool: Tool,
     /// No sandbox. Each start of spr proposes one, without internet.
     pub open: bool,
-    pub read_only: bool,
+    pub edits: Edits,
+    /// By folder.
+    pub selections: BTreeMap<PathBuf, Selection>,
     pub internet: bool,
     pub my_settings: bool,
     /// Chosen with a sandbox, which is remembered, and without one, which is not.
@@ -248,7 +268,8 @@ impl App {
             context: last.context,
             tool: last.tool.parse().unwrap_or(Tool::Claude),
             open: false,
-            read_only: false,
+            edits: Edits::Folder,
+            selections: BTreeMap::new(),
             internet: false,
             my_settings: false,
             approvals: [last.approval.parse().ok(), None],
@@ -289,6 +310,7 @@ impl App {
             model: self.form().map(|m| m.name.clone()),
             context: self.form().map(|_| self.context_length()).filter(|c| *c > 0),
             dir: self.folder.clone(),
+            editable: self.editable(),
             chat: match self.chat() {
                 Picked::New => Chat::New,
                 Picked::Last => Chat::Last,
@@ -320,10 +342,54 @@ impl App {
         self.pcs.iter().flatten().find(|p| p.name == self.pc)
     }
 
+    /// What is selected in the chosen folder.
+    pub fn selected(&self) -> Editable {
+        self.selections.get(&self.folder).map_or(Editable::default(), |s| s.paths.clone())
+    }
+
+    /// As long as nothing is selected, nothing can be changed.
+    pub fn read_only(&self) -> bool {
+        match self.edits {
+            Edits::Folder => false,
+            Edits::Nothing => true,
+            Edits::Selected => self.selected().state("") == editable::State::None,
+        }
+    }
+
+    fn editable(&self) -> Option<Editable> {
+        let some = self.edits == Edits::Selected && !self.open && !self.read_only();
+        some.then(|| self.selected()).filter(|e| e.state("") != editable::State::Full)
+    }
+
+    fn set_edits(&mut self, edits: Edits) {
+        self.edits = edits;
+        if edits == Edits::Selected || self.selections.contains_key(&self.folder) {
+            self.selections.entry(self.folder.clone()).or_default().chosen = edits == Edits::Selected;
+        }
+    }
+
+    /// Goes to a folder. Where a selection was in use the last time, it is again: what was
+    /// protected there stays so.
+    pub fn set_folder(&mut self, folder: PathBuf) {
+        let chosen = self.selections.get(&folder).is_some_and(|s| s.chosen);
+        if chosen {
+            self.edits = Edits::Selected;
+        } else if self.edits == Edits::Selected {
+            self.edits = Edits::Folder;
+        }
+        self.folder = folder;
+    }
+
+    fn open_paths(&mut self, dir: String, from: Option<&str>) {
+        let found = editable::entries(&self.folder.join(&dir));
+        let at = from.and_then(|name| found.iter().position(|e| e.name == name)).map_or(0, |at| at + 1);
+        self.page = Page::Paths { dir, found, at };
+    }
+
     fn mode(&self) -> Mode {
         match self.open {
             true => Mode::Open { my_settings: self.my_settings },
-            false => Mode::Sandbox { read_only: self.read_only, internet: self.internet },
+            false => Mode::Sandbox { read_only: self.read_only(), internet: self.internet },
         }
     }
 
@@ -462,7 +528,8 @@ impl App {
             self.note = Some((false, format!("Its folder is not there any more: {}", found.folder.display())));
             return;
         }
-        (self.tool, self.folder) = (found.tool, found.folder.clone());
+        self.tool = found.tool;
+        self.set_folder(found.folder.clone());
         (self.open, self.my_settings) = (found.place != Place::Sandbox, found.place == Place::Own);
         (self.page, self.row, self.note) = (Page::Main, Row::Chat, None);
         self.chat = Picked::One(Box::new(found));
@@ -592,7 +659,7 @@ impl App {
                     KeyCode::Enter => {
                         let dir = expand(&typed.0);
                         if dir.is_dir() {
-                            self.folder = dir;
+                            self.set_folder(dir);
                             self.page = Page::Main;
                         }
                         return None;
@@ -620,6 +687,7 @@ impl App {
                 }
                 *found = folders(&typed.0);
             }
+            Page::Paths { .. } => return self.paths_key(key),
             Page::Chats { .. } => self.chats_key(key),
             Page::More { .. } => {
                 let count = self.more_items().len();
@@ -672,6 +740,10 @@ impl App {
                 self.row = Row::Chat;
                 return Some(Do::ReadChats);
             }
+            KeyCode::Char('e') => self.turn(Row::Edits),
+            KeyCode::Enter if self.row == Row::Edits && self.edits == Edits::Selected => {
+                self.open_paths(String::new(), None)
+            }
             KeyCode::Char('f') => self.turn(Row::Folder),
             KeyCode::Char('a') => self.turn(Row::Approval),
             KeyCode::Enter if self.row == Row::Folder => self.turn(Row::Folder),
@@ -704,6 +776,45 @@ impl App {
                     _ => {}
                 }
             }
+        }
+        None
+    }
+
+    /// Keys in the list of what can be changed.
+    fn paths_key(&mut self, key: KeyCode) -> Option<Do> {
+        let Page::Paths { dir, found, at } = &mut self.page else { return None };
+        let count = found.len() + 1;
+        let inside = |name: &str| if dir.is_empty() { name.to_string() } else { format!("{dir}/{name}") };
+        let pointed = at.checked_sub(1).and_then(|at| found.get(at)).cloned();
+        match key {
+            KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => *at = (*at + 1) % count,
+            KeyCode::Up | KeyCode::Char('k') | KeyCode::BackTab => *at = (*at + count - 1) % count,
+            KeyCode::PageDown => *at = (*at + 10).min(count - 1),
+            KeyCode::PageUp => *at = at.saturating_sub(10),
+            KeyCode::Char(' ' | 'x') => {
+                let path = match &pointed {
+                    None => dir.clone(),
+                    Some(e) if e.fixed => return None,
+                    Some(e) => inside(&e.name),
+                };
+                self.selections.entry(self.folder.clone()).or_default().paths.toggle(&path);
+            }
+            KeyCode::Right | KeyCode::Char('l') => {
+                if let Some(e) = pointed.filter(|e| e.folder && !e.fixed) {
+                    let dir = inside(&e.name);
+                    self.open_paths(dir, None);
+                }
+            }
+            KeyCode::Left | KeyCode::Char('h') if !dir.is_empty() => {
+                let here = dir.clone();
+                let (above, name) = here.rsplit_once('/').unwrap_or(("", &here));
+                self.open_paths(above.into(), Some(name));
+            }
+            KeyCode::Enter | KeyCode::Esc | KeyCode::Left | KeyCode::Char('h' | 'q') => {
+                self.page = Page::Main;
+                return Some(Do::Remember);
+            }
+            _ => {}
         }
         None
     }
@@ -801,7 +912,11 @@ impl App {
                 self.tool = tools::ALL[step(at, tools::ALL.len())];
             }
             Row::Sandbox => self.open = !self.open,
-            Row::Edits => self.read_only = !self.read_only,
+            Row::Edits => {
+                const ALL: [Edits; 3] = [Edits::Folder, Edits::Nothing, Edits::Selected];
+                let at = ALL.iter().position(|e| *e == self.edits).unwrap_or(0);
+                self.set_edits(ALL[step(at, ALL.len())]);
+            }
             Row::Internet => self.internet = !self.internet,
             Row::Settings => self.my_settings = !self.my_settings,
             Row::Approval => self.turn_approval(back),

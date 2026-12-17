@@ -4,6 +4,8 @@
 - **Loaded models** are marked in the menu, and have a part of their own in the bars for graphics memory and RAM. Several people can use one at the same time.
 - **Limits:** `spr limit 80`, or `?` in the menu, keeps part of every PC's memory free. The owner of a PC can set a limit there as well, which the PC itself enforces. Models that
   would go over it are grey: they can be looked at and not started.
+- **Edits: Selected** lets you choose which files and folders the agent can change, down to single files in nested folders. The sandbox enforces it. As a command: `--edit` and `--keep`.
+- **A new main menu:** choices in groups with symbols, the chosen ones highlighted, and the explanations beside them in a wide window.
 - When no model was chosen yet, the menu proposes the first one that fits.
 
 **Update everything together:** the server, the model PCs and every computer with `spr`. With an older server or model PC, the menu does not know what is loaded.

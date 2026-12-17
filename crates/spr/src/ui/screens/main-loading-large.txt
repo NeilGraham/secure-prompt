@@ -1,24 +1,24 @@
 
-  Secure Prompt 1.0.0  ·  alice
+  ◆ Secure Prompt 1.0.0  ·  alice
 
-  ❯ PC        ◓ Looking for your PCs
-
-    Tool      ✓ Claude Code    opencode    Codex    pi
-    Folder      /home/alice/code/website
-
-    Sandbox   ✓ On    Off
-    Edits     ✓ This folder    Nothing
-    Internet  ✓ Off    On
-    Approval    Manual    Accept edits    Plan    Auto  ✓ Bypass
-
-    Chat      ✓ New    Your chats →
-
-  ── PC ──────────────────────────────────────────────────────────────────────────────────────────────────────
-
-
-
-
-  ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ╭─ Start ────────────────────────────────────────────────────────────────╮ ╭─ ▣ PC ────────────────────────────────╮
+  │ Computer and model ─────────────────────────────────────────────────── │ │                                       │
+  │ ❯ ▣ PC        ◓ Looking for your PCs                                   │ │                                       │
+  │                                                                        │ │                                       │
+  │ Work ───────────────────────────────────────────────────────────────── │ │                                       │
+  │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │                                       │
+  │   ▤ Folder    /home/alice/code/website                                 │ │                                       │
+  │                                                                        │ │                                       │
+  │ What it may do ─────────────────────────────────────────────────────── │ │                                       │
+  │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │                                       │
+  │   ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected                   │ │                                       │
+  │   ⊕ Internet ▐○ Off▌  ⊕ On                                             │ │                                       │
+  │   ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌  │ │                                       │
+  │                                                                        │ │                                       │
+  │   ❝ Chat     ▐+ New▌  Your chats →                                     │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  ╰────────────────────────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯
 
 
   Enter to start · ↑↓ move · ←→ change · ? more · q quit

@@ -1,23 +1,23 @@
-  Secure Prompt 1.0.0  ·  alice
+  ◆ Secure Prompt 1.0.0  ·  alice
 
-    PC        ✓ ● gaming-pc  1 of 5
-    Model     ✓ qwen4
+  Computer and model ─────────────────────────────────────────────────────────
+    ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   × old-laptop
+    ✦ Model    ▐qwen4▌
+  Work ───────────────────────────────────────────────────────────────────────
+    ❖ Tool     ▐Claude Code▌  opencode   Codex   pi
+    ▤ Folder    /home/alice/code/website
+  What it may do ─────────────────────────────────────────────────────────────
+  ❯ ◈ Sandbox   ✓ On  ▐▲ Off▌
+    ◇ Settings ▐Separate▌  My own
+    ⚑ Approval ▐? Manual▌  ✎ Accept edits   ≡ Plan   ↻ Auto   » Bypass
 
-    Tool      ✓ Claude Code    opencode    Codex    pi
-    Folder      /home/alice/code/website
-
-  ❯ Sandbox     On  ✓ ▲ Off
-    Settings  ✓ Separate    My own
-    Approval  ✓ Manual    Accept edits    Plan    Auto    Bypass
-
-    Chat      ✓ New    Your chats →
-
-  ── Sandbox ─────────────────────────────────────────────────────────────────
-  It can reach the internet, and read, change and delete everything that you
-  can.
-
-
-  ────────────────────────────────────────────────────────────────────────────
-  Claude Code will run on gaming-pc without a sandbox.
+    ❝ Chat     ▐+ New▌  Your chats →
+  ╭─ ◈ Sandbox ──────────────────────────────────────────────────────────────╮
+  │  It can reach the internet, and read, change and delete everything that  │
+  │  you can.                                                                │
+  │                                                                          │
+  │                                                                          │
+  ╰──────────────────────────────────────────────────────────────────────────╯
+  ▶ Claude Code will run on gaming-pc without a sandbox.
 
   Enter to start · ↑↓ move · ←→ change · ? more · q quit

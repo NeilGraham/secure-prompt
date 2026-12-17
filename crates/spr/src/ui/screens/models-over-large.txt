@@ -1,5 +1,5 @@
 
-  Secure Prompt 1.0.0  ·  alice
+  ◆ Secure Prompt 1.0.0  ·  alice
 
   Which model?
   On gaming-pc. The speed was measured there, writing one answer.

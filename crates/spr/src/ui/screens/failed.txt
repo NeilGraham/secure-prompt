@@ -1,4 +1,4 @@
-  Secure Prompt 1.0.0  ·  alice
+  ◆ Secure Prompt 1.0.0  ·  alice
 
   × Claude Code could not be started
 

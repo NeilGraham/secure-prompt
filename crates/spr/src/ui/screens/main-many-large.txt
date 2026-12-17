@@ -1,25 +1,24 @@
 
-  Secure Prompt 1.0.0  ·  alice
+  ◆ Secure Prompt 1.0.0  ·  alice
 
-  ❯ PC        ✓ ○ pc-17  18 of 30
-    Model     ✓ qwen4
-
-    Tool      ✓ Claude Code    opencode    Codex    pi
-    Folder      /home/alice/code/website
-
-    Sandbox   ✓ On    Off
-    Edits     ✓ This folder    Nothing
-    Internet  ✓ Off    On
-    Approval    Manual    Accept edits    Plan    Auto  ✓ Bypass
-
-    Chat      ✓ New    Your chats →
-
-  ── PC ──────────────────────────────────────────────────────────────────────────────────────────────────────
-  Status     ○ on (model not loaded), and nobody is using it  through home
-  Graphics   ━━━━━━━───  17 of 24 GB in use   RTX 4090
-  Memory     ━━━───────  39 of 127 GB in use  RAM
-  Processor  AMD Ryzen 9 0000X, 32 threads, Windows 11
-  ────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Claude Code will run on pc-17 in a sandbox without internet.
+  ╭─ Start ────────────────────────────────────────────────────────────────╮ ╭─ ▣ PC ────────────────────────────────╮
+  │ Computer and model ─────────────────────────────────────────────────── │ │  Status                               │
+  │ ❯ ▣ PC       ▐○ pc-17▌  ○ pc-18   ○ pc-19   ○ pc-20   18 of 30         │ │    ○ on (model not loaded), and       │
+  │   ✦ Model    ▐qwen4▌                                                   │ │    nobody is using it  through home   │
+  │                                                                        │ │  Graphics                             │
+  │ Work ───────────────────────────────────────────────────────────────── │ │    ━━━━━━━━━━━━━━━━━━━━━━━──────────  │
+  │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │    17 of 24 GB in use   RTX 4090      │
+  │   ▤ Folder    /home/alice/code/website                                 │ │  Memory                               │
+  │                                                                        │ │    ━━━━━━━━━━───────────────────────  │
+  │ What it may do ─────────────────────────────────────────────────────── │ │    39 of 127 GB in use  RAM           │
+  │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │  Processor                            │
+  │   ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected                   │ │    AMD Ryzen 9 0000X, 32 threads,     │
+  │   ⊕ Internet ▐○ Off▌  ⊕ On                                             │ │    Windows 11                         │
+  │   ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌  │ │                                       │
+  │                                                                        │ │                                       │
+  │   ❝ Chat     ▐+ New▌  Your chats →                                     │ │                                       │
+  │                                                                        │ │                                       │
+  ╰────────────────────────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯
+  ▶ Claude Code will run on pc-17 in a sandbox without internet.
 
   Enter to start · ↑↓ move · ←→ change · ? more · q quit

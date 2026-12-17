@@ -168,7 +168,6 @@ impl Tool {
 
     /// This computer, in the words the maker uses.
     fn platform(self) -> String {
-        let opencode = self == Tool::Opencode;
         let os = match std::env::consts::OS {
             "macos" => "darwin",
             "windows" if self == Tool::Claude => "win32",
@@ -179,7 +178,7 @@ impl Tool {
             return name; // there is one file for each system
         }
         #[cfg(target_arch = "x86_64")]
-        if opencode && !std::arch::is_x86_feature_detected!("avx2") {
+        if self == Tool::Opencode && !std::arch::is_x86_feature_detected!("avx2") {
             name += "-baseline";
         }
         // Systems without the usual C library, such as Alpine.

@@ -41,7 +41,7 @@ Agents run in a sandbox, which the operating system enforces. It does not rely o
 | In the menu | Choices | What it means |
 |---|---|---|
 | `Sandbox` | **On**, Off | Off: the agent can use the internet and change anything you can, and its chats are not encrypted |
-| `Edits` | **This folder**, Nothing | What it can change. With `Nothing`, not even programs that the agent runs can change a file of yours. Good for questions and reviews; builds that write into the project fail |
+| `Edits` | **This folder**, Nothing, Selected | What it can change. With `Nothing`, not even programs that the agent runs can change a file of yours. Good for questions and reviews; builds that write into the project fail. `Selected`: only the files and folders you choose, [see below](#choosing-what-it-can-change) |
 | `Internet` | **Off**, On | On: it reaches public websites, and nothing on your home network. In exchange it no longer sees your files outside the project, so it cannot send them anywhere |
 
 `spr` starts with the choices in bold each time. The agents are told where they are, so they do not try what cannot work.
@@ -51,6 +51,29 @@ Good to know:
   leave it off for work that is secret.
 - With `Edits` on `This folder` it can still delete or break what is in there. Keep projects in git.
 - With `Internet` off, run things like `npm install` or `git push` yourself in another terminal. With it on, git works over https, not SSH.
+
+### Choosing what it can change
+Set `Edits` to `Selected` and press Enter. The list shows the folder you work in; the first line stands for all of it.
+
+| | |
+|---|---|
+| `●` | All of it can be changed, also what is added later |
+| `◐` | Part of it: something in there is different |
+| `○` | It can only be read |
+
+Space switches a file or a folder, with everything in it. The right arrow goes into a folder, where you can switch single parts of it again; the left arrow
+goes back up. At the start nothing is selected.
+
+- The sandbox enforces it, also for programs that the agent runs, and it cannot move a protected file or folder away either.
+- `spr` remembers it for each folder, and proposes it there the next time if it was in use.
+- A folder that can be changed is better than a single file: some programs save by putting a new file in the place of the old one, which fails for a single one.
+- With `.git` read-only, the agent cannot commit.
+- A link has no switch of its own. What it leads to decides.
+- If the same file has a second name (a hard link) in a part that can be changed, it can be changed through that.
+
+![Choosing what can be changed](images/edits.png)
+
+As a command: `spr run claude --edit src --keep src/generated`. With only `--keep`, everything else can be changed. Plain commands do not use what the menu remembers.
 
 ### Choosing a PC and a model
 "In use" next to a PC means that someone is signed in there with the screen unlocked; "idle" means nobody is. You can use both; `spr` proposes an
@@ -115,6 +138,7 @@ spr run claude --pc gaming-pc ~/code/website
 spr run claude --model NAME        # if the PC offers several, as `spr status` shows
 spr run claude --context 128K      # a shorter or longer context than recommended
 spr run claude --read-only         # cannot change any file
+spr run claude --edit src          # can change only this; --keep PATH protects one
 spr run claude --internet          # public websites, but no files outside the project
 spr run claude --approve manual    # asks before everything
 spr run claude --no-sandbox        # add --my-settings for your own settings

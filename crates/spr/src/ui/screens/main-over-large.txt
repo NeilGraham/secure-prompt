@@ -1,25 +1,24 @@
 
-  Secure Prompt 1.0.0  ·  alice
+  ◆ Secure Prompt 1.0.0  ·  alice
 
-    PC        ✓ ● gaming-pc    ○ office-pc    ■ studio    · attic    × old-laptop
-  ❯ Model       ● qwen4  ❯ × deepseek    small
-
-    Tool      ✓ Claude Code    opencode    Codex    pi
-    Folder      /home/alice/code/website
-
-    Sandbox   ✓ On    Off
-    Edits     ✓ This folder    Nothing
-    Internet  ✓ Off    On
-    Approval    Manual    Accept edits    Plan    Auto  ✓ Bypass
-
-    Chat      ✓ New    Your chats →
-
-  ── Model ───────────────────────────────────────────────────────────────────────────────────────────────────
-  Name       deepseek
-  Size       260 GB, writes 60 tok/s
-  Memory     × would fill 20 of 24 GB graphics memory; the limit is 50%
-  Good at    Hard problems.
-  ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ╭─ Start ────────────────────────────────────────────────────────────────╮ ╭─ ✦ Model ─────────────────────────────╮
+  │ Computer and model ─────────────────────────────────────────────────── │ │  Name                                 │
+  │   ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   1 of 5  │ │    deepseek                           │
+  │ ❯ ✦ Model     ● qwen4  ▐× deepseek▌  small                             │ │  Size                                 │
+  │                                                                        │ │    260 GB, writes 60 tok/s            │
+  │ Work ───────────────────────────────────────────────────────────────── │ │  Memory                               │
+  │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │    × would fill 20 of 24 GB graphics  │
+  │   ▤ Folder    /home/alice/code/website                                 │ │    memory; the limit is 50%           │
+  │                                                                        │ │  Good at                              │
+  │ What it may do ─────────────────────────────────────────────────────── │ │    Hard problems.                     │
+  │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │                                       │
+  │   ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected                   │ │                                       │
+  │   ⊕ Internet ▐○ Off▌  ⊕ On                                             │ │                                       │
+  │   ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌  │ │                                       │
+  │                                                                        │ │                                       │
+  │   ❝ Chat     ▐+ New▌  Your chats →                                     │ │                                       │
+  │                                                                        │ │                                       │
+  ╰────────────────────────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯
   ▲ deepseek is over the limit on gaming-pc. Choose another model.
 
   Enter to compare · ↑↓ move · ←→ change · ? more · q quit

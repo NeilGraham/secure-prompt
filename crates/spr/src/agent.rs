@@ -1,6 +1,6 @@
 //! How Claude Code, opencode, Codex and pi are told to use the model, in each mode.
 
-use crate::{config, run::Mode, tools::Tool};
+use crate::{config, editable::Editable, run::Mode, tools::Tool};
 use anyhow::{Context, Result};
 use fleet_common::files;
 use serde_json::{Value, json};
@@ -453,6 +453,8 @@ fn claude_trusts(dir: &Path, project: &Path) -> Result<()> {
 /// What the sandbox allows.
 pub struct Around {
     pub read_only: bool,
+    /// Only these parts of the project can be changed, if there is a choice.
+    pub editable: Option<Editable>,
     pub internet: bool,
     /// Where web search is found in there.
     pub search: Option<String>,
@@ -483,7 +485,17 @@ impl Around {
     }
 
     fn page(&self, internet: &str) -> String {
+        let chosen = self.editable.as_ref().map(|e| {
+            format!(
+                "- **Files:** the user chose what can be changed in the project folder: {}. Everything else there is \
+                 read-only, and fails to change by any tool, command or program. Do not look for other ways; if a \
+                 change is needed elsewhere, show it as a diff in your answer.{}",
+                e.words(40),
+                if self.internet { " The user's other files are hidden." } else { "" }
+            )
+        });
         let files = match (self.read_only, self.internet) {
+            (false, _) if chosen.is_some() => chosen.as_deref().unwrap_or_default(),
             (true, _) => {
                 "- **Read-only:** the project folder cannot be changed, by any tool, command or program. Do not try \
                  other ways, and do not plan or hand out work that edits files. Read, search, explain and review; show \
@@ -756,7 +768,7 @@ mod tests {
     fn secure_mode_hides_the_web_and_names_only_our_model() {
         let dir = files::temp_dir(&std::env::temp_dir(), "spr-test-").unwrap();
         let m = Model { url: "http://127.0.0.1:1".into(), key: "k".into(), name: "qwen4".into(), context: 4096 };
-        let mut around = Around { read_only: false, internet: false, search: None };
+        let mut around = Around { read_only: false, editable: None, internet: false, search: None };
         let start = secure(Tool::Claude, &m, Approval::Auto, &around, "/p".as_ref(), &dir).unwrap();
         let get = |name: &str| start.env.iter().rev().find(|(n, _)| n == name).map(|(_, v)| v.to_str().unwrap());
         assert_eq!(get("ANTHROPIC_BASE_URL"), Some("http://127.0.0.1:1"));
@@ -776,7 +788,12 @@ mod tests {
         assert!(told.contains("No internet") && told.contains("**Read-only:**"));
         assert_eq!((&config["permission"]["webfetch"], &config["model"]), (&json!("deny"), &json!("home/qwen4")));
         // With the internet, everything but the model goes through the proxy.
-        around = Around { read_only: false, internet: true, search: Some("http://127.0.0.1:1/k".into()) };
+        around = Around {
+            read_only: false,
+            editable: Some(Editable::default()),
+            internet: true,
+            search: Some("http://127.0.0.1:1/k".into()),
+        };
         let start = secure(Tool::Claude, &m, Approval::Bypass, &around, "/p".as_ref(), &dir).unwrap();
         let get = |name: &str| start.env.iter().rev().find(|(n, _)| n == name).map(|(_, v)| v.to_str().unwrap());
         assert_eq!(
@@ -785,6 +802,7 @@ mod tests {
         );
         let told = std::fs::read_to_string(dir.join("claude/rules/sandbox.md")).unwrap();
         assert!(told.contains("public websites") && !told.contains("No internet"), "{told}");
+        assert!(told.contains("the user chose what can be changed in the project folder: nothing yet"), "{told}");
         assert!(start.args.contains(&"--mcp-config".into()));
         secure(Tool::Codex, &m, Approval::Bypass, &around, "/p".as_ref(), &dir).unwrap();
         let config = std::fs::read_to_string(dir.join("codex/config.toml")).unwrap();

@@ -168,6 +168,10 @@ async fn agent(args: &[String]) {
                 let path = args.next().unwrap();
                 println!("write {path}: {}", if std::fs::write(path, "x").is_ok() { "done" } else { "refused" });
             }
+            "sh" => {
+                let line = args.next().unwrap();
+                println!("sh: {:?}", std::process::Command::new("sh").args(["-c", line]).status().unwrap().success());
+            }
             "connect" => {
                 let to = args.next().unwrap();
                 println!("connect: {}", if std::net::TcpStream::connect(to).is_ok() { "done" } else { "refused" });

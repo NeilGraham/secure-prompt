@@ -1,5 +1,5 @@
 
-  Secure Prompt 1.0.0  ·  alice
+  ◆ Secure Prompt 1.0.0  ·  alice
 
   You are alice on home. Choose a password for this computer
   It encrypts your chats here and never leaves this computer. Nobody can recover them

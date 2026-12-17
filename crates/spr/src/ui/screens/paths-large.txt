@@ -1,0 +1,15 @@
+
+  ◆ Secure Prompt 1.0.0  ·  alice
+
+  What can it change?
+  The rest it can only read; the sandbox makes sure of that.
+
+  ▤ website › src
+    ◐ everything in here                                in part, also new files
+  ❯ ◐ pages/                                            in part
+    ● styles/                                           can be changed
+    ● main.ts                                           can be changed
+
+  ● all of it   ◐ part of it   ○ read only
+
+  Space to switch · ↑↓ move · → open · ← up · Enter done

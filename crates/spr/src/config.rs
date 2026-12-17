@@ -1,5 +1,6 @@
 //! Where spr keeps its files, and the settings in them.
 
+use crate::editable::Selection;
 use anyhow::{Context, Result};
 use fleet_common::{
     api::{Invite, Speed},
@@ -182,6 +183,15 @@ pub fn remember_speeds(pc: &str, model: &str, speeds_there: Vec<Speed>) -> Resul
     let mut all = speeds();
     all.insert(speed_name(pc, model), speeds_there);
     Ok(files::replace(&dir().join("speeds.json"), &serde_json::to_vec_pretty(&all)?)?)
+}
+
+/// Which parts of each folder the agent may change, where the user chose that.
+pub fn selections() -> BTreeMap<PathBuf, Selection> {
+    read(&dir().join("editable.json")).unwrap_or_default()
+}
+
+pub fn remember_selections(all: &BTreeMap<PathBuf, Selection>) -> Result<()> {
+    Ok(files::replace(&dir().join("editable.json"), &serde_json::to_vec_pretty(all)?)?)
 }
 
 pub fn remember(last: &Last) {

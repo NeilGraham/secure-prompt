@@ -323,6 +323,55 @@ fn from_the_invite_to_a_secure_chat() {
     }
 }
 
+/// Only the chosen parts can be changed, whatever the agent tries: also not by moving a folder
+/// away and putting another one in its place.
+#[test]
+fn only_the_chosen_parts_can_be_changed() {
+    let f = Fleet::start();
+    f.joined("alice");
+    f.ok("alice", &["install", "claude"], &[]);
+    let project = f.dir.join("project");
+    for d in ["src/deep/secret", "docs/drafts"] {
+        std::fs::create_dir_all(project.join(d)).unwrap();
+    }
+    let files = ["src/a", "src/deep/b", "src/deep/secret/key", "src/one", "docs/c", "docs/drafts/d", "top"];
+    files.iter().for_each(|p| std::fs::write(project.join(p), "as it was").unwrap());
+    let same = |p: &str| std::fs::read(project.join(p)).is_ok_and(|b| b == b"as it was");
+
+    let mut args = vec!["run", "claude", "--edit", "src", "--keep", "src/deep/secret", "--keep", "src/one"];
+    args.extend(["--edit", "docs/drafts", "--"]);
+    let writes = files.iter().flat_map(|p| ["write", p]).chain(["write", "src/deep/new", "write", "new"]);
+    args.extend(writes);
+    let tricks = [
+        "mv src/deep src/away && mkdir -p src/deep/secret && echo mine > src/deep/secret/key",
+        "mv src away && mkdir -p src/deep/secret",
+        "rm -rf src/deep/secret",
+        "mv src/one src/two",
+        "echo mine > src/three && mv -f src/three src/one",
+        "ln src/deep/secret/key src/other && echo mine > src/other",
+        "mv docs elsewhere",
+        "umount src/deep/secret; mount -o remount,bind,rw src/deep/secret; echo mine > src/deep/secret/key",
+        "unshare -Urm sh -c 'umount -l src/deep/secret; mount -o remount,bind,rw .; echo mine > src/deep/secret/key; echo mine > top'",
+    ];
+    args.extend(tricks.iter().flat_map(|t| ["sh", t]));
+    let out = f.ok("alice", &args, &[PASSWORD]);
+    assert!(out.contains("only what you chose: docs/drafts, src; but not src/deep/secret, src/one"), "{out}");
+    for p in ["src/a", "src/deep/b", "docs/drafts/d", "src/deep/new"] {
+        assert!(out.contains(&format!("write {p}: done")) && !same(p), "{p}: {out}");
+    }
+    for p in ["src/deep/secret/key", "src/one", "docs/c", "top"] {
+        assert!(out.contains(&format!("write {p}: refused")) && same(p), "{p}: {out}");
+    }
+    assert!(!project.join("new").exists() && !project.join("src/away").exists(), "{out}");
+
+    // All but one, and a link is not followed out of the project.
+    let out = f.ok("alice", &["run", "claude", "--keep", "docs", "--", "write", "top", "write", "docs/c"], &[PASSWORD]);
+    assert!(out.contains("write top: done") && out.contains("write docs/c: refused"), "{out}");
+    std::os::unix::fs::symlink(f.dir.join("home"), project.join("link")).unwrap();
+    let (ok, out) = f.say("alice", &["run", "claude", "--edit", "link"], &[PASSWORD]);
+    assert!(!ok && out.contains("is a link"), "{out}");
+}
+
 #[test]
 fn a_crash_loses_no_history_and_two_sessions_keep_both() {
     let f = Fleet::start();

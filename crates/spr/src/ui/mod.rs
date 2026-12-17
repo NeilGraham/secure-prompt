@@ -105,6 +105,8 @@ pub async fn menu() -> Result<i32> {
     let look = screen.look();
     let mut app = App::new(look, first, config::last(), std::env::current_dir()?);
     app.servers = if account::exists() { logins } else { vec![] };
+    app.selections = config::selections();
+    app.set_folder(app.folder.clone()); // with what was chosen for it
     let mut menu = Menu {
         app,
         tell,
@@ -225,7 +227,7 @@ impl Menu {
         match what {
             Do::Quit => return Some(Then::Quit(0)),
             Do::Fix => return Some(Then::Fix),
-            Do::Remember => config::remember(&self.app.last()),
+            Do::Remember => self.remember(),
             Do::Stop => {
                 if let Some(job) = self.job.take() {
                     job.abort();
@@ -566,8 +568,15 @@ impl Menu {
         }
     }
 
-    async fn run_tool(&mut self) {
+    fn remember(&mut self) {
         config::remember(&self.app.last());
+        if let Err(e) = config::remember_selections(&self.app.selections) {
+            self.app.note = Some((false, format!("What can be edited could not be stored: {e:#}")));
+        }
+    }
+
+    async fn run_tool(&mut self) {
+        self.remember();
         let options = self.app.options();
         let (tool, secure) = (options.tool, options.mode.sandboxed());
         let result = run::run(options, Ssh::default(), self.account.clone()).await;

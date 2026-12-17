@@ -10,7 +10,10 @@
 //! - `try_escapes`: ways out that must fail;
 //! - `sessions_dir`, `new_session_dir`, `end_session_dir`: files kept in memory.
 
-use crate::config;
+use crate::{
+    config,
+    editable::{Editable, Part},
+};
 use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "linux")]
@@ -35,6 +38,8 @@ pub struct Job<'a> {
     pub project: &'a Path,
     /// Whether the project must stay as it is.
     pub read_only: bool,
+    /// Or which parts of it can be changed.
+    pub editable: Option<&'a Editable>,
     /// Whether the proxy lets it out. Then it sees no files of the user but the project.
     pub internet: bool,
     /// The session's folder; only `data` in it is for the program.
@@ -85,6 +90,17 @@ fn toolchains() -> Vec<PathBuf> {
         ".sdkman/candidates",
     ];
     inside.iter().map(|p| home.join(p)).filter(|p| p.exists()).collect()
+}
+
+impl Job<'_> {
+    /// Whether the project itself can be changed, and which parts of it are different.
+    #[cfg_attr(windows, allow(dead_code))]
+    fn parts(&self, project: &Path) -> anyhow::Result<(bool, Vec<Part>)> {
+        match self.editable {
+            Some(e) if !self.read_only => Ok((e.whole(), e.parts(project)?.0)),
+            _ => Ok((!self.read_only, vec![])),
+        }
+    }
 }
 
 /// A path without links, so a rule for it cannot be walked around.

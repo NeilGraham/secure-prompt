@@ -7,6 +7,7 @@ mod bench;
 mod chats;
 mod config;
 mod doctor;
+mod editable;
 mod internet;
 mod models;
 mod pcs;
@@ -26,6 +27,7 @@ mod vault;
 use agent::Chat;
 use anyhow::{Context, Result, bail, ensure};
 use config::SshPc;
+use editable::Editable;
 use fleet_common::{VERSION, api::Invite, printable};
 use pico_args::Arguments;
 use run::{Mode, Options};
@@ -76,6 +78,9 @@ Options of spr run (without any: in the sandbox, no internet, encrypted history)
                                 asking (opencode: manual or bypass; codex: bypass in the sandbox,
                                 manual, edits or bypass without it; pi: always bypass)
   --read-only                   it cannot change any file at all
+  --edit PATH                   it can change only this file or folder of yours in FOLDER, with all
+                                that is in it; can be given several times
+  --keep PATH                   it cannot change this one; also inside one given with --edit
   --internet                    it can reach public websites; it sees no files of yours but the folder
   --no-sandbox                  internet, all your files, and its chats are not encrypted
   --no-sandbox --my-settings    the same with your own settings, plugins and history
@@ -275,6 +280,11 @@ fn run_options(args: &mut Arguments, extra: Vec<String>) -> Result<(Options, Ssh
         (false, None) => Chat::New,
         (true, Some(_)) => bail!("--continue and --resume do not go together"),
     };
+    let (edit, keep): (Vec<String>, Vec<String>) = (args.values_from_str("--edit")?, args.values_from_str("--keep")?);
+    ensure!(
+        (edit.is_empty() && keep.is_empty()) || matches!(mode, Mode::Sandbox { read_only: false, .. }),
+        "--edit and --keep need the sandbox, and do not go together with --read-only"
+    );
     let host: Option<String> = args.opt_value_from_str("--ssh")?;
     let mac = args.opt_value_from_str("--mac")?;
     let ssh = args.opt_value_from_str("--ssh-program")?.map_or_else(Ssh::default, Ssh);
@@ -288,6 +298,7 @@ fn run_options(args: &mut Arguments, extra: Vec<String>) -> Result<(Options, Ssh
     let dir = args.opt_free_from_str::<String>()?.unwrap_or(".".into());
     ensure!(!dir.starts_with('-'), "not understood: {dir}");
     let dir = std::path::absolute(PathBuf::from(dir))?;
+    let editable = Editable::from_args(&dir, &edit, &keep)?;
     Ok((
         Options {
             tool,
@@ -298,6 +309,7 @@ fn run_options(args: &mut Arguments, extra: Vec<String>) -> Result<(Options, Ssh
             context,
             approval,
             dir,
+            editable,
             chat,
             extra,
         },
@@ -427,6 +439,9 @@ mod tests {
             parse("claude --read-only --internet").unwrap().mode,
             Mode::Sandbox { read_only: true, internet: true }
         );
+        let e = parse("claude --edit src --keep src/ui").unwrap().editable.unwrap();
+        assert_eq!(e.words(9), "src; but not src/ui");
+        assert_eq!(parse("claude").unwrap().editable, None);
         assert_eq!(parse("claude --approve bypass").unwrap().approval, Some(agent::Approval::Bypass));
         let o = parse("opencode --continue --ssh alice@192.0.2.1 --mac 02:00:00:00:00:01").unwrap();
         assert_eq!(
@@ -457,6 +472,9 @@ mod tests {
             "claude --resume ../x",
             "codex --approve plan --resume a --continue",
             "claude --no-sandbox --read-only",
+            "claude --no-sandbox --edit src",
+            "claude --read-only --keep src",
+            "claude --edit ../outside",
         ] {
             assert!(parse(line).is_err(), "{line}");
         }

@@ -172,7 +172,14 @@ pub fn command(job: &Job) -> Result<Command> {
         c.arg("--ro-bind").args([&path, &path]);
     }
     let data = real(&job.session.join("data"));
-    c.arg(if job.read_only { "--ro-bind" } else { "--bind" }).args([&project, &project]);
+    let bind = |editable: bool| if editable { "--bind" } else { "--ro-bind" };
+    let (whole, parts) = job.parts(&project)?;
+    c.arg(bind(whole)).args([&project, &project]);
+    // Each is a mount of its own, which can be neither moved nor deleted from inside. That is
+    // also why those that are only held are here.
+    for part in &parts {
+        c.arg(bind(part.editable)).args([&part.path, &part.path]);
+    }
     c.arg("--bind").args([&data, &data]);
     c.arg("--ro-bind").arg(job.session.join("proxy.sock")).arg(SOCKET);
     c.args(["--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--die-with-parent", "--chdir"]);

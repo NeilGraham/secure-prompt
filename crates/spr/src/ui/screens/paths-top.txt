@@ -1,0 +1,16 @@
+  ◆ Secure Prompt 1.0.0  ·  alice
+
+  What can it change?
+  The rest it can only read; the sandbox makes sure of that.
+
+  ▤ website
+    ◐ everything in here                            in part
+    ○ .git/                                         read only
+    ○ docs/                                         read only
+  ❯ ◐ src/                                          in part, also new files
+    ○ package.json                                  read only
+    ○ README.md                                     read only
+
+  ● all of it   ◐ part of it   ○ read only
+
+  Space to switch · ↑↓ move · → open · ← back · Enter done

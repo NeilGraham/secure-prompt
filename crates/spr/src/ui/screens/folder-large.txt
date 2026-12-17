@@ -1,5 +1,5 @@
 
-  Secure Prompt 1.0.0  ·  alice
+  ◆ Secure Prompt 1.0.0  ·  alice
 
   Which folder should it work in?
   In the sandbox, this is the only folder it can change.

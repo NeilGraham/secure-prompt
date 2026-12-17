@@ -4,7 +4,7 @@ use crossterm::{
     cursor::{Hide, MoveTo, Show},
     event::{DisableBracketedPaste, EnableBracketedPaste},
     execute, queue,
-    style::{Attribute, Color, Print, ResetColor, SetAttribute, SetForegroundColor},
+    style::{Attribute, Color, Print, ResetColor, SetAttribute, SetBackgroundColor, SetForegroundColor},
     terminal::{
         self, BeginSynchronizedUpdate, Clear, ClearType, EndSynchronizedUpdate, EnterAlternateScreen,
         LeaveAlternateScreen,
@@ -25,6 +25,12 @@ pub enum Style {
     Warn,
     WarnBold,
     Bad,
+    /// What is chosen, in the row that the keys change, and in the others.
+    Pill,
+    PillQuiet,
+    PillWarn,
+    /// The ends of a quiet pill, in the colour of its background.
+    PillEdge,
 }
 
 pub type Span = (Style, String);
@@ -70,6 +76,25 @@ pub struct Symbols {
     pub left_right: &'static str,
     pub more: &'static str,
     pub spinner: &'static [&'static str],
+    pub logo: &'static str,
+    /// Before the sentence that says what Enter does.
+    pub go: &'static str,
+    /// Of a pill.
+    pub pill: [&'static str; 2],
+    /// The corners of a box, and its sides.
+    pub frame: [&'static str; 5],
+    /// Can be changed: all of it, part of it, nothing.
+    pub full: &'static str,
+    pub partial: &'static str,
+    pub none: &'static str,
+    pub new: &'static str,
+    pub web: &'static str,
+    /// Between a folder and what is in it.
+    pub into: &'static str,
+    /// Asks, edits, plans, checks itself, never asks.
+    pub approvals: [&'static str; 5],
+    /// For the rows of the main page, with the space after it.
+    pub icons: [&'static str; 12],
 }
 
 const UNICODE: Symbols = Symbols {
@@ -92,6 +117,18 @@ const UNICODE: Symbols = Symbols {
     left_right: "←→",
     more: "…",
     spinner: &["◐", "◓", "◑", "◒"],
+    logo: "◆ ",
+    go: "▶",
+    pill: ["▐", "▌"],
+    frame: ["╭", "╮", "╰", "╯", "│"],
+    full: "●",
+    partial: "◐",
+    none: "○",
+    new: "+",
+    web: "⊕",
+    into: "›",
+    approvals: ["?", "✎", "≡", "↻", "»"],
+    icons: ["▣ ", "✦ ", "◧ ", "≋ ", "❖ ", "▤ ", "◈ ", "✎ ", "⊕ ", "◇ ", "⚑ ", "❝ "],
 };
 
 const ASCII: Symbols = Symbols {
@@ -114,6 +151,18 @@ const ASCII: Symbols = Symbols {
     left_right: "left/right",
     more: "...",
     spinner: &["|", "/", "-", "\\"],
+    logo: "",
+    go: ">",
+    pill: ["[", "]"],
+    frame: ["+", "+", "+", "+", "|"],
+    full: "[x]",
+    partial: "[-]",
+    none: "[ ]",
+    new: "+",
+    web: "",
+    into: "/",
+    approvals: ["", "", "", "", ""],
+    icons: [""; 12],
 };
 
 impl Look {
@@ -145,15 +194,33 @@ impl Look {
         if self.unicode { &UNICODE } else { &ASCII }
     }
 
+    /// The background of what is chosen in the rows that the keys do not change now: there, and
+    /// no louder than needed. None where the terminal has no such shade.
+    fn quiet(&self) -> Option<Color> {
+        match (self.colours, self.light) {
+            (Colours::True, false) => Some(Color::Rgb { r: 62, g: 68, b: 68 }),
+            (Colours::True, true) => Some(Color::Rgb { r: 216, g: 224, b: 223 }),
+            (Colours::Many, false) => Some(Color::AnsiValue(238)),
+            (Colours::Many, true) => Some(Color::AnsiValue(253)),
+            _ => None,
+        }
+    }
+
     fn colour(&self, style: Style) -> Option<Color> {
         // One calm accent, and green, amber and red only where they mean something.
         // Each is chosen for at least 4.5:1 contrast on its kind of background.
         let (dark, light, many_dark, many_light, basic) = match style {
             Style::Plain | Style::Bold => return None,
-            Style::Accent | Style::AccentBold => ((102, 194, 180), (16, 106, 98), 79, 23, Color::DarkCyan),
+            Style::Accent | Style::AccentBold | Style::Pill => {
+                ((102, 194, 180), (16, 106, 98), 79, 23, Color::DarkCyan)
+            }
             Style::Good => ((126, 190, 126), (36, 112, 56), 114, 22, Color::DarkGreen),
-            Style::Warn | Style::WarnBold => ((230, 176, 82), (140, 84, 0), 179, 94, Color::DarkYellow),
+            Style::Warn | Style::WarnBold | Style::PillWarn => {
+                ((230, 176, 82), (140, 84, 0), 179, 94, Color::DarkYellow)
+            }
             Style::Bad => ((232, 122, 110), (176, 42, 36), 174, 124, Color::DarkRed),
+            Style::PillQuiet => return None,
+            Style::PillEdge => return self.quiet().or(Some(Color::Reset)),
             Style::Dim => ((154, 154, 154), (98, 98, 98), 247, 241, Color::Reset),
         };
         let (r, g, b) = if self.light { light } else { dark };
@@ -300,7 +367,13 @@ impl Screen {
         for (style, text) in line {
             let text = fit(text, room, "");
             room -= width(&text);
-            if matches!(style, Style::Bold | Style::AccentBold | Style::WarnBold) {
+            match (style, self.look.quiet()) {
+                (Style::Pill | Style::PillWarn, _) => queue!(out, SetAttribute(Attribute::Reverse))?,
+                (Style::PillQuiet, Some(shade)) => queue!(out, SetBackgroundColor(shade))?,
+                (Style::PillQuiet, None) => queue!(out, SetAttribute(Attribute::Bold))?,
+                _ => {}
+            }
+            if matches!(style, Style::Bold | Style::AccentBold | Style::WarnBold | Style::Pill | Style::PillWarn) {
                 queue!(out, SetAttribute(Attribute::Bold))?;
             }
             if *style == Style::Dim && matches!(self.look.colours, Colours::Basic | Colours::None) {

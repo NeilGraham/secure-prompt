@@ -71,12 +71,21 @@ pub fn command(job: &Job) -> Result<Command> {
         p.push(value);
         p
     };
-    let project_rule = if job.read_only { "" } else { "  (subpath (param \"PROJECT\"))\n" };
+    let (whole, parts) = job.parts(&real(job.project))?;
+    let project_rule = if whole { "  (subpath (param \"PROJECT\"))\n" } else { "" };
     let mut profile = PROFILE.replace("PROJECT_RULE", project_rule);
     let mut c = Command::new(SANDBOX);
     c.arg("-D").arg(format!("PROXY=localhost:{}", job.port));
     c.arg("-D").arg(param("PROJECT", &real(job.project)));
     c.arg("-D").arg(param("DATA", &real(&job.session.join("data"))));
+    for (i, part) in parts.iter().enumerate() {
+        c.arg("-D").arg(param(&format!("PART{i}"), &part.path));
+        let rule = if part.editable { "allow" } else { "deny" };
+        profile += &format!("({rule} file-write* (subpath (param \"PART{i}\")))\n");
+        if part.held {
+            profile += &format!("(deny file-write-unlink (literal (param \"PART{i}\")))\n"); // nor moved
+        }
+    }
     for (i, dir) in hidden_dirs().iter().enumerate() {
         c.arg("-D").arg(param(&format!("HIDDEN{i}"), &real(dir)));
         profile += &format!("(deny file-read* (subpath (param \"HIDDEN{i}\")))\n");

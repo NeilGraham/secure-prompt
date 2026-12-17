@@ -10,7 +10,7 @@ use crate::{
     config::{Last, Login},
     pcs::tests::pc,
     ui::{
-        app::{Do, Field, choose as choose_page, expand},
+        app::{Do, Edits, Field, choose as choose_page, expand},
         paint::{Colours, Look},
     },
 };
@@ -86,9 +86,9 @@ fn main_page() {
     a.key(KeyCode::Char('s'));
     check("main-no-sandbox", &a);
     a.key(KeyCode::Char('s'));
-    (a.read_only, a.internet) = (true, true);
+    (a.edits, a.internet) = (Edits::Nothing, true);
     check("main-read-only-internet", &a);
-    (a.read_only, a.internet, a.row) = (false, false, Row::Pc);
+    (a.edits, a.internet, a.row) = (Edits::Folder, false, Row::Pc);
     a.pc = "attic".into();
     check("main-off", &a);
     a.pcs = None;
@@ -452,6 +452,178 @@ fn what_the_sandbox_lets_through() {
     // Without a sandbox there is nothing to choose there.
     a.key(KeyCode::Char('s'));
     assert!(!a.rows().contains(&Row::Edits) && !a.rows().contains(&Row::Internet));
+}
+
+/// The third choice for edits, with its list of files and folders.
+#[test]
+fn selecting_what_can_be_changed() {
+    use KeyCode::{Char, Enter, Esc, Left, Right};
+    let dir = fleet_common::files::temp_dir(&std::env::temp_dir(), "spr-test-").unwrap();
+    let project = dir.join("website");
+    for d in [".git", "docs", "src/pages/admin", "src/styles"] {
+        std::fs::create_dir_all(project.join(d)).unwrap();
+    }
+    for f in ["README.md", "package.json", "src/main.ts", "src/pages/index.ts"] {
+        std::fs::write(project.join(f), "").unwrap();
+    }
+    let mut a = app(Page::Main);
+    a.set_folder(project.clone());
+    a.row = Row::Edits;
+    press(&mut a, &[Right, Right]);
+    assert_eq!(
+        (a.edits, a.options().mode, a.options().editable),
+        (Edits::Selected, Mode::Sandbox { read_only: true, internet: false }, None),
+        "nothing is selected yet"
+    );
+    press(&mut a, &[Enter]);
+    let find = |a: &mut App, name: &str| {
+        let Page::Paths { found, at, .. } = &mut a.page else { panic!("not the list") };
+        *at = found.iter().position(|e| e.name == name).unwrap() + 1;
+    };
+    find(&mut a, "src");
+    press(&mut a, &[Char(' '), Right]);
+    assert!(matches!(&a.page, Page::Paths { dir, at: 0, .. } if dir == "src"));
+    assert_eq!(text(&a, 80, 24).matches("can be changed").count(), 4, "all in it came along: {}", text(&a, 80, 24));
+    find(&mut a, "pages");
+    press(&mut a, &[Char(' '), Right]);
+    find(&mut a, "index.ts");
+    press(&mut a, &[Char(' '), Left]);
+    let mut shown = a;
+    shown.folder = project.clone();
+    check("paths", &shown);
+    let mut a = shown;
+    press(&mut a, &[Left]);
+    assert!(
+        matches!(&a.page, Page::Paths { dir, at, found } if dir.is_empty() && found[at - 1].name == "src"),
+        "back where it came from"
+    );
+    check("paths-top", &a);
+    assert_eq!(a.key(Enter), Some(Do::Remember));
+    let o = a.options();
+    assert_eq!(o.mode, SAFE);
+    assert_eq!(o.editable.unwrap().words(9), "src, src/pages/index.ts; but not src/pages");
+    assert!(text(&a, 80, 24).contains("src, src/pages/index.ts; but not src/pages"));
+
+    // It belongs to its folder, and is proposed there again.
+    a.set_folder(dir.clone());
+    assert_eq!((a.edits, a.options().editable), (Edits::Folder, None));
+    let mut next = App::new(PLAIN, Page::Main, a.last(), dir.clone());
+    next.selections = a.selections.clone();
+    next.set_folder(project.clone());
+    assert!(next.edits == Edits::Selected && next.options().editable.is_some());
+    // Until something else was chosen; what was selected is still there then.
+    next.row = Row::Edits;
+    press(&mut next, &[Right]);
+    assert_eq!((next.edits, next.options().editable), (Edits::Folder, None));
+    next.set_folder(dir.clone());
+    next.set_folder(project.clone());
+    assert_eq!(next.edits, Edits::Folder);
+    press(&mut next, &[Left]);
+    assert!(next.options().editable.is_some());
+    // All of it is the same as the first choice.
+    press(&mut next, &[Enter, Char(' '), Esc]);
+    assert_eq!((next.options().mode, next.options().editable), (SAFE, None));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The pictures in the guide, as web pages: `SPR_PICTURES=FOLDER cargo test -p spr pictures`.
+#[test]
+fn pictures() {
+    let Some(dir) = std::env::var_os("SPR_PICTURES").map(PathBuf::from) else { return };
+    let draw_to = |name: &str, a: &App, columns: usize, rows: usize| {
+        let mut html = "<meta charset=utf-8><style>body{margin:0;background:#1e1e1e;color:#d8d8d8}\
+            i{display:inline-block;width:1ch;font-style:normal;text-align:center}pre{margin:0;padding:14px 10px;display:inline-block;font:16px/20px 'JetBrains Mono','DejaVu Sans Mono',monospace}</style><pre>"
+            .to_string();
+        for line in draw(a, columns, rows) {
+            for (style, text) in line {
+                let (colour, weight) = match style {
+                    Plain => ("#d8d8d8", 400),
+                    Bold => ("#fff", 700),
+                    Dim => ("#9a9a9a", 400),
+                    Accent => ("#66c2b4", 400),
+                    AccentBold | Pill => ("#66c2b4", 700),
+                    Good => ("#7ebe7e", 400),
+                    Warn => ("#e6b052", 400),
+                    WarnBold | PillWarn => ("#e6b052", 700),
+                    Bad => ("#e87a6e", 400),
+                    PillEdge => ("#3e4444", 400),
+                    PillQuiet => ("#e4e4e4", 400),
+                };
+                let look = match style {
+                    Pill | PillWarn => format!("background:{colour};color:#1e1e1e"),
+                    PillQuiet => format!("background:#3e4444;color:{colour}"),
+                    _ => format!("color:{colour}"),
+                };
+                let text = text.replace('&', "&amp;").replace('<', "&lt;").replace(VERSION, "0.4.0");
+                // Each in a cell of the same width, as in a terminal.
+                let cell = |c: char| if c.is_ascii() { c.to_string() } else { format!("<i>{c}</i>") };
+                let text: String = text.chars().map(cell).collect();
+                html += &format!("<span style=\"{look};font-weight:{weight}\">{text}</span>");
+            }
+            html += "\n";
+        }
+        std::fs::write(dir.join(format!("{name}.html")), html).unwrap();
+    };
+    use fleet_common::api::{Loaded, Speed};
+    let mut a = app(Page::Main);
+    let there = &mut a.pcs.as_mut().unwrap()[0];
+    let speeds =
+        [(4, 600, 30_000, 12_000), (64, 590, 30_000, 12_600), (128, 560, 29_000, 13_400), (256, 400, 27_000, 15_000)];
+    let m = |name: &str, title: &str, maker: &str, quant: &str, size_gb, tok_s, vram: i64, ram: i64| Model {
+        name: name.into(),
+        title: title.into(),
+        maker: maker.into(),
+        quant: quant.into(),
+        size_gb,
+        tok_s,
+        context: 256 * 1024,
+        vram_mib: vram * 1024,
+        ram_mib: ram * 1024,
+        about: "Fast all-round coding: edits, questions, scripts, reviews.".into(),
+        speeds: speeds
+            .iter()
+            .map(|&(c, tok_s, read_tok_s, vram_mib)| Speed { context: c * 1024, tok_s, read_tok_s, vram_mib })
+            .collect(),
+        ..Model::default()
+    };
+    there.models = vec![
+        m("qwen4", "Qwen4 35B A3B", "Alibaba", "NVFP4", 34, 600, 10, 11),
+        m("deepseek", "DeepSeek V4.1 Flash", "DeepSeek", "IQ1_M", 260, 37, 20, 63),
+    ];
+    there.loaded = vec![Loaded { name: "qwen4".into(), vram_mib: 10 * 1024, ram_mib: 11 * 1024, running: 0 }];
+    a.limits.vram_pct = Some(90);
+    draw_to("main", &a, 120, 25);
+    draw_to("main-small", &a, 80, 24);
+    a.row = Row::Context;
+    draw_to("context", &a, 80, 24);
+    a.row = Row::Pc;
+    a.key(KeyCode::Char('s'));
+    draw_to("no-sandbox", &a, 80, 24);
+    a.key(KeyCode::Char('s'));
+    (a.row, a.edits) = (Row::Edits, Edits::Selected);
+    let folder = |name: &str| Entry { name: name.into(), folder: true, fixed: false };
+    let file = |name: &str| Entry { name: name.into(), folder: false, fixed: false };
+    let paths = &mut a.selections.entry(a.folder.clone()).or_default().paths;
+    ["src", "src/generated", "README.md"].iter().for_each(|p| paths.toggle(p));
+    let found =
+        vec![folder(".git"), folder("docs"), folder("src"), folder("tests"), file("package.json"), file("README.md")];
+    a.page = Page::Paths { dir: String::new(), found, at: 3 };
+    draw_to("edits", &a, 80, 24);
+}
+
+#[test]
+fn the_main_page_fits_every_window() {
+    let mut a = app(Page::Main);
+    for (columns, rows) in [(80, 24), (81, 25), (100, 24), (100, 30), (117, 60), (118, 24), (130, 30), (200, 60)] {
+        for row in a.rows() {
+            a.row = row;
+            let shown = text(&a, columns, rows);
+            assert!(shown.trim_end().lines().last().unwrap().contains("quit"), "{columns}x{rows} {row:?}: {shown}");
+            // The boxes are closed on the right, all at the same place.
+            let ends: Vec<usize> = shown.lines().filter(|l| l.ends_with(['│', '╮', '╯'])).map(width).collect();
+            assert!(ends.len() >= 6 && ends.iter().all(|e| *e == ends[0]), "{shown}");
+        }
+    }
 }
 
 #[test]

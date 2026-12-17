@@ -66,7 +66,17 @@ pub async fn check(quiet: bool) -> Result<bool> {
     args.extend(config::logins()?.iter().map(|l| l.url.trim_start_matches("https://").to_string()));
     let run = async |args: Vec<String>, read_only: bool, internet: bool| {
         let (project, session) = (&project, &session);
-        let job = sandbox::Job { program: &spr, program_dir: &spr, args, project, read_only, internet, session, port };
+        let job = sandbox::Job {
+            program: &spr,
+            program_dir: &spr,
+            args,
+            project,
+            read_only,
+            editable: None,
+            internet,
+            session,
+            port,
+        };
         let mut command = tokio::process::Command::from(sandbox::command(&job)?);
         if quiet {
             command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());

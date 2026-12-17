@@ -1,12 +1,13 @@
 //! How each page of the menu looks: plain functions from what it knows to lines.
 
 use super::{
-    app::{App, Ask, Busy, Page, Picked, Row, Why, shorten, strength},
+    app::{App, Ask, Busy, Edits, Page, Picked, Row, Why, shorten, strength},
     paint::{Line, Style, Symbols, fit, width},
 };
 use crate::{
     agent::Approval,
     chats::{Found, Place},
+    editable::{Entry, State as PathState},
     models,
     pcs::{Pc, State, Way, gb, processor},
     term::{MIN_PASSWORD, all_capitals},
@@ -23,6 +24,9 @@ use std::time::Duration;
 
 pub const MIN_SIZE: (usize, usize) = (80, 24);
 const MAX_WIDTH: usize = 112;
+/// From this width on, the main page has its explanations beside the choices.
+const WIDE: usize = 118;
+const MAX_WIDE: usize = 150;
 const MARGIN: &str = "  ";
 
 /// Builds a page line by line.
@@ -32,6 +36,8 @@ struct Sheet<'a> {
     columns: usize,
     rows: usize,
     s: &'a Symbols,
+    /// High and narrow, beside the choices: each fact gets lines of its own.
+    side: bool,
 }
 
 impl Sheet<'_> {
@@ -70,9 +76,14 @@ impl Sheet<'_> {
 
     /// The quiet last row: only the keys that do something right now.
     fn keys(&mut self, keys: &[(&str, &str)]) {
-        let parts: Vec<String> = keys.iter().map(|(key, what)| format!("{key} {what}")).collect();
         self.blank();
-        self.line(vec![(Dim, &parts.join(&format!(" {} ", self.s.bullet)))]);
+        let between = format!(" {} ", self.s.bullet);
+        let mut line = vec![];
+        for (i, (key, what)) in keys.iter().enumerate() {
+            let what = format!(" {what}{}", if i + 1 < keys.len() { &between } else { "" });
+            line.extend([(Accent, key.to_string()), (Dim, what)]);
+        }
+        self.lines.push([(Plain, MARGIN.into())].into_iter().chain(line).collect());
     }
 
     /// A field with what was typed, or that many dots.
@@ -109,13 +120,17 @@ pub fn draw(app: &App, columns: usize, rows: usize) -> Vec<Line> {
         lines.truncate(rows);
         return lines;
     }
-    let mut p = Sheet { lines: vec![], columns: columns.min(MAX_WIDTH) - 2 * MARGIN.len(), rows, s };
+    let on_main = matches!(app.page, Page::Main);
+    let most = if on_main && columns >= WIDE { MAX_WIDE } else { MAX_WIDTH };
+    let mut p = Sheet { lines: vec![], columns: columns.min(most) - 2 * MARGIN.len(), rows, s, side: false };
     if rows > MIN_SIZE.1 {
         p.blank();
     }
     let user = if app.user().is_empty() { String::new() } else { format!("  {}  {}", s.bullet, app.user()) };
-    p.line(vec![(AccentBold, "Secure Prompt"), (Dim, &format!(" {VERSION}{user}"))]);
-    p.blank();
+    p.line(vec![(Accent, s.logo), (AccentBold, "Secure Prompt"), (Dim, &format!(" {VERSION}{user}"))]);
+    if !on_main {
+        p.blank(); // that page sees to its own space
+    }
     match &app.page {
         Page::Invite { typed, wrong, later } => invite(&mut p, &typed.0, wrong.as_deref(), *later),
         Page::Choose { first, second, repeat, wrong, why } => {
@@ -127,6 +142,7 @@ pub fn draw(app: &App, columns: usize, rows: usize) -> Vec<Line> {
         Page::Main => main(&mut p, app),
         Page::Models { at } => models_page(&mut p, app, *at),
         Page::Folder { typed, found, at } => folder(&mut p, &typed.0, found, *at),
+        Page::Paths { dir, found, at } => paths(&mut p, app, dir, found, *at),
         Page::Chats { typed, at, here, preview } => history(&mut p, app, &typed.0, *at, *here, *preview),
         Page::More { at } => more(&mut p, app, *at),
         Page::Keys => keys(&mut p),
@@ -271,37 +287,43 @@ fn code(p: &mut Sheet, app: &App, invite: &Invite, until: Duration, copied: bool
 
 // --- the main page ---
 
-/// Above, nothing but choices; below the rule, what the row that is pointed at means.
+/// The choices, and a box with what the row that is pointed at means: below them or, in a wide
+/// window, beside them.
 fn main(p: &mut Sheet, app: &App) {
-    let rows = app.rows();
-    // Where, what, what it may do, and which chat: with space between as far as there is room.
-    const BELOW: usize = 11;
-    let room = p.rows.saturating_sub(p.lines.len() + rows.len() + BELOW);
-    let gaps = [Row::Sandbox, Row::Tool, Row::Chat];
-    for row in rows {
-        if gaps.iter().take(room).any(|g| *g == row) {
+    /// The box, the summary and the keys.
+    const BELOW: usize = 4 + 2 + 3;
+    let wide = p.columns + 2 * MARGIN.len() >= WIDE;
+    let count = app.rows().len();
+    if wide {
+        let left = (p.columns * 5 / 8).clamp(74, 82);
+        let room = p.rows.saturating_sub(p.lines.len() + count + 2 + 3);
+        if room > 4 {
             p.blank();
         }
-        let here = row == app.row;
-        let mut line: Line = vec![
-            (Plain, MARGIN.into()),
-            (Accent, if here { p.s.pointer.into() } else { " ".into() }),
-            (if here { Bold } else { Dim }, format!(" {:<10}", label(row))),
-        ];
-        line.extend(values(p, app, row));
-        p.lines.push(line);
+        let mut choices = choices(p, app, left - 4, room.saturating_sub(1));
+        choices.iter_mut().for_each(|line| line.insert(0, (Plain, " ".into())));
+        let about = explanation(p, app, p.columns - left - 1, true);
+        // Both end at the same height, and it stays the same from row to row.
+        let height = choices.len().max(about.len()).max(16).min(p.rows.saturating_sub(p.lines.len() + 5));
+        let choices = boxed(p.s, vec![(Bold, " Start ".into())], choices, left, height);
+        let about = boxed(p.s, about_title(p, app), about, p.columns - left - 1, height);
+        for (a, b) in choices.into_iter().zip(about) {
+            p.lines.push([(Plain, MARGIN.into())].into_iter().chain(a).chain([(Plain, " ".into())]).chain(b).collect());
+        }
+    } else {
+        let room = p.rows.saturating_sub(p.lines.len() + count + BELOW);
+        if room > 4 {
+            p.blank();
+        }
+        for line in choices(p, app, p.columns, room.min(10)) {
+            p.lines.push([(Plain, MARGIN.into())].into_iter().chain(line).collect());
+        }
+        let about = explanation(p, app, p.columns, false);
+        // Always as many lines, so that nothing jumps.
+        for line in boxed(p.s, about_title(p, app), about, p.columns, 4) {
+            p.lines.push([(Plain, MARGIN.into())].into_iter().chain(line).collect());
+        }
     }
-    p.blank();
-    let name = format!(" {} ", label(app.row));
-    let rest = p.columns.saturating_sub(width(&name) + 2);
-    let (start, rest) = (p.s.bar_rest.repeat(2), p.s.bar_rest.repeat(rest));
-    p.line(vec![(Dim, &start), (Bold, &name), (Dim, &rest)]);
-    // Always as many lines, so that nothing jumps.
-    const ABOUT: usize = 4;
-    let end = p.lines.len() + ABOUT;
-    about(p, app);
-    p.lines.resize(end, vec![]);
-    p.line(vec![(Dim, &p.s.bar_rest.repeat(p.columns))]);
     if let Some((good, text)) = &app.note {
         let (style, symbol) = if *good { (Good, p.s.tick) } else { (Warn, p.s.warning) };
         p.line(vec![(style, symbol), (Plain, &format!(" {text}"))]);
@@ -318,6 +340,7 @@ fn main(p: &mut Sheet, app: &App) {
         Row::Chat => keys[2] = (p.s.left_right, "new, or your chats"),
         Row::Folder => keys = vec![("Enter", "to change it"), (p.s.up_down, "move")],
         Row::Model => keys[0] = ("Enter", "to compare"),
+        Row::Edits if app.edits == Edits::Selected => keys[0] = ("Enter", "to select"),
         _ => {}
     }
     if app.servers.is_empty() {
@@ -325,6 +348,109 @@ fn main(p: &mut Sheet, app: &App) {
     }
     keys.extend([("?", "more"), ("q", "quit")]);
     p.keys(&keys);
+}
+
+/// The rows with their choices, in groups: with headings, and with space between as far as there
+/// is room for that.
+fn choices(p: &Sheet, app: &App, columns: usize, room: usize) -> Vec<Line> {
+    const GROUPS: [(Row, &str); 3] =
+        [(Row::Pc, "Computer and model"), (Row::Tool, "Work"), (Row::Sandbox, "What it may do")];
+    let mut lines: Vec<Line> = vec![];
+    for row in app.rows() {
+        let group = GROUPS.iter().find(|(first, _)| *first == row);
+        if let Some((_, title)) = group
+            && room >= GROUPS.len()
+        {
+            if room >= 8 && !lines.is_empty() {
+                lines.push(vec![]);
+            }
+            let rest = p.s.bar_rest.repeat(columns.saturating_sub(width(title) + 1));
+            lines.push(vec![(Accent, title.to_string()), (Dim, format!(" {rest}"))]);
+        } else if (group.is_some() && !lines.is_empty() && room > 0) || (row == Row::Chat && room >= 4) {
+            lines.push(vec![]);
+        }
+        let here = row == app.row;
+        let mut line: Line = vec![
+            (Accent, if here { p.s.pointer.into() } else { " ".into() }),
+            (if here { AccentBold } else { Accent }, format!(" {}", icon(p.s, row))),
+            (if here { Bold } else { Dim }, format!("{:<9}", label(row))),
+        ];
+        let used: usize = line.iter().map(|(_, t)| width(t)).sum();
+        line.extend(values(p, app, row, columns - used));
+        lines.push(line);
+    }
+    lines
+}
+
+fn icon(s: &Symbols, row: Row) -> &'static str {
+    let at = match row {
+        Row::Pc => 0,
+        Row::Model => 1,
+        Row::Quant => 2,
+        Row::Context => 3,
+        Row::Tool => 4,
+        Row::Folder => 5,
+        Row::Sandbox => 6,
+        Row::Edits => 7,
+        Row::Internet => 8,
+        Row::Settings => 9,
+        Row::Approval => 10,
+        Row::Chat => 11,
+    };
+    s.icons[at]
+}
+
+fn about_title(p: &Sheet, app: &App) -> Line {
+    vec![(Accent, format!(" {}", icon(p.s, app.row))), (Bold, format!("{} ", label(app.row)))]
+}
+
+/// What the row that is pointed at means, for a box of this width.
+fn explanation(p: &Sheet, app: &App, columns: usize, side: bool) -> Vec<Line> {
+    let mut inner = Sheet { lines: vec![], columns: columns - 2 - MARGIN.len() - 1, rows: p.rows, s: p.s, side };
+    about(&mut inner, app);
+    inner.lines
+}
+
+/// A frame with a title around so many lines, each cut or filled to its width.
+fn boxed(s: &Symbols, title: Line, lines: Vec<Line>, columns: usize, height: usize) -> Vec<Line> {
+    let [left_top, right_top, left_bottom, right_bottom, side] = s.frame;
+    let inner = columns - 2;
+    let length = |l: &Line| l.iter().map(|(_, t)| width(t)).sum::<usize>();
+    let rest = s.bar_rest.repeat(inner.saturating_sub(length(&title) + 1));
+    let start = [(Dim, format!("{left_top}{}", s.bar_rest))];
+    let mut all = vec![start.into_iter().chain(title).chain([(Dim, format!("{rest}{right_top}"))]).collect::<Line>()];
+    for line in lines.into_iter().chain(std::iter::repeat(vec![])).take(height) {
+        let (mut framed, mut room) = (vec![(Dim, side.to_string())], inner);
+        for (style, text) in line {
+            let text = fit(&text, room, "");
+            room -= width(&text);
+            framed.push((style, text));
+        }
+        framed.extend([(Plain, " ".repeat(room)), (Dim, side.to_string())]);
+        all.push(framed);
+    }
+    all.push(vec![(Dim, format!("{left_bottom}{}{right_bottom}", s.bar_rest.repeat(inner)))]);
+    all
+}
+
+/// Breaks a line between words.
+fn wrap(line: Line, columns: usize) -> Vec<Line> {
+    let (mut all, mut now, mut used): (Vec<Line>, Line, usize) = (vec![], vec![], 0);
+    for (style, text) in line {
+        for word in text.split_inclusive(' ') {
+            if used > 0 && used + width(word.trim_end()) > columns {
+                all.push(std::mem::take(&mut now));
+                used = 0;
+            }
+            if used == 0 && word.trim().is_empty() {
+                continue;
+            }
+            used += width(word);
+            now.push((style, word.into()));
+        }
+    }
+    all.push(now);
+    all
 }
 
 fn label(row: Row) -> &'static str {
@@ -344,17 +470,90 @@ fn label(row: Row) -> &'static str {
     }
 }
 
-/// The choices of a row, the chosen one ticked.
-fn values(p: &Sheet, app: &App, row: Row) -> Line {
-    let choice = |chosen: bool, name: &str, strong: Style| {
-        let (style, tick) = if chosen { (strong, p.s.tick) } else { (Dim, " ") };
-        (style, format!("{tick} {name}"))
+/// One of the choices in a row.
+struct Choice {
+    /// A symbol that says what it is or how it is, and its colour while it is not chosen.
+    sign: (Style, &'static str),
+    name: String,
+    /// How it looks when chosen.
+    chosen: Style,
+}
+
+fn choice(sign: &'static str, name: impl Into<String>) -> Choice {
+    Choice { sign: (Dim, sign), name: name.into(), chosen: Pill }
+}
+
+/// The choices of a row side by side, the chosen one as a pill; or, where they do not fit, only
+/// that one and how many there are.
+fn pills(p: &Sheet, all: &[Choice], at: usize, here: bool, room: usize) -> Line {
+    let text = |c: &Choice| match c.sign.1 {
+        "" => c.name.clone(),
+        sign => format!("{sign} {}", c.name),
     };
-    let two = |first: bool, a: &str, b: &str| {
-        vec![choice(first, a, AccentBold), (Plain, "  ".into()), choice(!first, b, AccentBold)]
+    let [left, right] = p.s.pill;
+    let show = |c: &Choice, chosen: bool| -> Line {
+        if !chosen {
+            let sign = if c.sign.1.is_empty() { String::new() } else { format!("{} ", c.sign.1) };
+            return vec![(Plain, " ".into()), (c.sign.0, sign), (Dim, c.name.clone()), (Plain, " ".into())];
+        }
+        // Bright only in the row that the keys change now.
+        let style = if here || c.chosen != Pill { c.chosen } else { PillQuiet };
+        let edge = match style {
+            PillWarn => Warn,
+            Pill => Accent,
+            PillQuiet => PillEdge,
+            _ => Dim,
+        };
+        vec![(edge, left.into()), (style, text(c)), (edge, right.into())]
+    };
+    if all.iter().map(|c| width(&text(c)) + 3).sum::<usize>() <= room + 1 {
+        let each = all.iter().enumerate().map(|(i, c)| show(c, i == at));
+        return each.collect::<Vec<_>>().join(&(Plain, " ".to_string()));
+    }
+    // The chosen one, as many of those beside it as fit, and how many there are.
+    let count = format!("  {} of {}", at + 1, all.len());
+    let length = |from: usize, to: usize| all[from..to].iter().map(|c| width(&text(c)) + 3).sum::<usize>();
+    let (mut from, mut to) = (at, at + 1);
+    loop {
+        let fits = |from, to| length(from, to) + width(&count) <= room + 1;
+        if to < all.len() && fits(from, to + 1) {
+            to += 1;
+        } else if from > 0 && fits(from - 1, to) {
+            from -= 1;
+        } else {
+            break;
+        }
+    }
+    let each = all.iter().enumerate().take(to).skip(from).map(|(i, c)| show(c, i == at));
+    let mut line = each.collect::<Vec<_>>().join(&(Plain, " ".to_string()));
+    line.push((Dim, count));
+    line
+}
+
+/// The choices of a row, in so many columns.
+fn values(p: &Sheet, app: &App, row: Row, room: usize) -> Line {
+    let s = p.s;
+    let here = row == app.row;
+    let show = |all: &[Choice], at: usize| pills(p, all, at, here, room);
+    let one = |name: &str, mark: Mark| {
+        let name = fit(name, 40, s.more);
+        match mark {
+            Mark::None => choice("", name),
+            Mark::Loaded => Choice { sign: (Good, s.dot), ..choice("", name) },
+            // What cannot be started stays grey also when it is looked at.
+            Mark::Over => Choice { chosen: Dim, ..choice(s.cross, name) },
+        }
     };
     match row {
-        Row::Pc => pc_names(app, p),
+        Row::Pc => match &app.pcs {
+            None => vec![(Accent, format!(" {}", spinner(s, app.clock))), (Dim, " Looking for your PCs".into())],
+            Some(all) if all.is_empty() => vec![(Dim, " None yet".into())],
+            Some(all) => {
+                let pc = |pc: &Pc| Choice { sign: state_symbol(app, p, pc), ..choice("", fit(&pc.name, 30, s.more)) };
+                let at = all.iter().position(|pc| pc.name == app.pc).unwrap_or(0);
+                show(&all.iter().map(pc).collect::<Vec<_>>(), at)
+            }
+        },
         Row::Model => {
             let family = app.kind().map(models::family);
             let kinds = app.kinds().0;
@@ -362,41 +561,56 @@ fn values(p: &Sheet, app: &App, row: Row) -> Line {
                 let quants: Vec<_> = kinds.iter().filter(|k| models::family(k) == family).collect();
                 Mark::of(quants.iter().any(|k| app.is_loaded(k)), quants.iter().all(|k| app.is_over(k)))
             };
-            let all: Vec<_> = app.families().into_iter().map(models::family).map(|f| (f, mark(f))).collect();
-            names(p, &all, all.iter().position(|(f, _)| Some(*f) == family))
+            let all: Vec<&str> = app.families().into_iter().map(models::family).collect();
+            let at = all.iter().position(|f| Some(*f) == family).unwrap_or(0);
+            show(&all.iter().map(|f| one(f, mark(f))).collect::<Vec<_>>(), at)
         }
         Row::Quant => {
             let all = app.quants();
-            let at = all.iter().position(|m| Some(*m) == app.kind());
-            let mark = |m: &Model| Mark::of(app.is_loaded(m), app.is_over(m));
-            names(p, &all.iter().map(|m| (&m.quant[..], mark(m))).collect::<Vec<_>>(), at)
+            let at = all.iter().position(|m| Some(*m) == app.kind()).unwrap_or(0);
+            let quant = |m: &&Model| one(&m.quant, Mark::of(app.is_loaded(m), app.is_over(m)));
+            show(&all.iter().map(quant).collect::<Vec<_>>(), at)
         }
         Row::Context => {
             let (all, now) = (models::contexts(&app.forms()), app.context_length());
             let over = |c| models::form_for(&app.forms(), c).is_some_and(|m| app.over(m).is_some());
-            let shown: Vec<_> = all.iter().map(|c| (models::show_context(*c), Mark::of(false, over(*c)))).collect();
-            let shown: Vec<_> = shown.iter().map(|(s, mark)| (&s[..], *mark)).collect();
-            names(p, &shown, all.iter().rposition(|c| *c <= now))
+            let length = |c: &u64| one(&models::show_context(*c), Mark::of(false, over(*c)));
+            show(&all.iter().map(length).collect::<Vec<_>>(), all.iter().rposition(|c| *c <= now).unwrap_or(0))
         }
         Row::Tool => {
-            let at = tools::ALL.iter().position(|t| *t == app.tool);
-            names(p, &tools::ALL.map(|t| (t.title(), Mark::None)), at)
+            let at = tools::ALL.iter().position(|t| *t == app.tool).unwrap_or(0);
+            show(&tools::ALL.map(|t| choice("", t.title())), at)
         }
-        Row::Folder => vec![(Plain, format!("  {}", fit(&shorten(&app.folder), p.columns - 16, p.s.more)))],
-        Row::Chat => match app.chat() {
-            Picked::New => vec![choice(true, "New", AccentBold), (Dim, format!("    Your chats {}", p.s.onward))],
-            Picked::Last => two(false, "New", "The last one here"),
-            Picked::One(found) => two(false, "New", &fit(&found.title, p.columns - 24, p.s.more)),
-        },
-        Row::Sandbox if app.open => {
-            let off = choice(true, &format!("{} Off", p.s.warning), WarnBold);
-            vec![choice(false, "On", AccentBold), (Plain, "  ".into()), off]
+        Row::Folder => {
+            vec![(if here { Bold } else { Plain }, format!(" {}", fit(&shorten(&app.folder), room - 2, s.more)))]
         }
-        Row::Sandbox => two(true, "On", "Off"),
-        Row::Edits => two(!app.read_only, "This folder", "Nothing"),
-        Row::Internet => two(!app.internet, "Off", "On"),
-        Row::Settings => two(!app.my_settings, "Separate", "My own"),
-        Row::Approval => approvals(app, p),
+        Row::Chat => {
+            let new = || choice(s.new, "New");
+            match app.chat() {
+                Picked::New => {
+                    let mut line = show(&[new()], 0);
+                    line.push((Dim, format!("  Your chats {}", s.onward)));
+                    line
+                }
+                Picked::Last => show(&[new(), choice("", "The last one here")], 1),
+                Picked::One(found) => show(&[new(), choice("", fit(&found.title, room - 12, s.more))], 1),
+            }
+        }
+        Row::Sandbox => {
+            let off = Choice { chosen: PillWarn, ..choice(s.warning, "Off") };
+            show(&[choice(s.tick, "On"), off], app.open as usize)
+        }
+        Row::Edits => {
+            let all = [choice(s.full, "This folder"), choice(s.none, "Nothing"), choice(s.partial, "Selected")];
+            show(&all, app.edits as usize)
+        }
+        Row::Internet => show(&[choice(s.none, "Off"), choice(s.web, "On")], app.internet as usize),
+        Row::Settings => show(&[choice("", "Separate"), choice("", "My own")], app.my_settings as usize),
+        Row::Approval => {
+            let all = app.approval_choices();
+            let at = all.iter().position(|a| *a == app.approval()).unwrap_or(0);
+            show(&all.iter().map(|a| approval(app, s, *a)).collect::<Vec<_>>(), at)
+        }
     }
 }
 
@@ -418,19 +632,6 @@ impl Mark {
             _ => Mark::None,
         }
     }
-}
-
-fn names(p: &Sheet, all: &[(&str, Mark)], at: Option<usize>) -> Line {
-    let one = |(name, mark): &(&str, Mark)| {
-        let name = fit(name, 40, p.s.more);
-        match mark {
-            Mark::None => vec![(Plain, name)],
-            Mark::Loaded => vec![(Good, format!("{} ", p.s.dot)), (Plain, name)],
-            Mark::Over => vec![(Dim, format!("{} {name}", p.s.cross))],
-        }
-    };
-    let all: Vec<_> = all.iter().map(one).collect();
-    if all.is_empty() { vec![] } else { side_by_side(p, &all, at.unwrap_or(0)) }
 }
 
 /// What the row that is pointed at means, as it is set now: at most four lines.
@@ -457,7 +658,13 @@ fn about(p: &mut Sheet, app: &App) {
             (Warn, "It can reach the internet, and read, change and delete everything that you can.")
         }
         Row::Sandbox => (Plain, "Protects this computer from mistakes: it gets only what the next rows allow."),
-        Row::Edits if app.read_only => (Plain, "It can read your files, and change none."),
+        Row::Edits if app.edits == Edits::Selected => {
+            p.text(Plain, "It can change what you select, and only read the rest. Press Enter to select.");
+            let words = app.selected().words(if p.side { 12 } else { 3 });
+            let words = if p.side { words } else { fit(&words, p.columns - 12, p.s.more) };
+            return fact(p, "Editable", vec![(Plain, words)]);
+        }
+        Row::Edits if app.read_only() => (Plain, "It can read your files, and change none."),
         Row::Edits => (Plain, "It can change files in this folder. Everything else stays as it is."),
         Row::Internet if app.internet => (
             Plain,
@@ -469,45 +676,6 @@ fn about(p: &mut Sheet, app: &App) {
         Row::Approval => about_approval(app),
     };
     p.text(style, text);
-}
-
-/// Choices in one row, the chosen one ticked; or, where they do not fit, only that one
-/// and how many there are.
-fn side_by_side(p: &Sheet, all: &[Line], at: usize) -> Line {
-    let length = |l: &Line| l.iter().map(|(_, t)| width(t)).sum::<usize>() + 4;
-    let show = |l: &Line, chosen: bool| {
-        // What cannot be started stays grey, with the pointer instead of the tick.
-        let grey = l.iter().all(|(s, _)| *s == Dim);
-        let (strong, tick) = match chosen {
-            true if grey => (Dim, p.s.pointer),
-            true => (AccentBold, p.s.tick),
-            false => (Dim, " "),
-        };
-        let name = l.iter().map(|(s, t)| (if *s == Plain { strong } else { *s }, t.clone()));
-        [(strong, format!("{tick} "))].into_iter().chain(name).chain([(Plain, "  ".into())]).collect::<Line>()
-    };
-    if all.iter().map(length).sum::<usize>() <= p.columns - 10 {
-        return all.iter().enumerate().flat_map(|(i, l)| show(l, i == at)).collect();
-    }
-    let mut line = show(&all[at], true);
-    line.push((Dim, format!("{} of {}", at + 1, all.len())));
-    line
-}
-
-/// The PCs by name, each with a symbol for its state.
-fn pc_names(app: &App, p: &Sheet) -> Line {
-    let Some(all) = &app.pcs else {
-        return vec![(Accent, spinner(p.s, app.clock).into()), (Dim, " Looking for your PCs".into())];
-    };
-    if all.is_empty() {
-        return vec![(Dim, "  None yet".into())];
-    }
-    let name = |pc: &Pc| {
-        let (style, symbol) = state_symbol(app, p, pc);
-        vec![(style, format!("{symbol} ")), (Plain, fit(&pc.name, 30, p.s.more))]
-    };
-    let names: Vec<_> = all.iter().map(name).collect();
-    side_by_side(p, &names, all.iter().position(|pc| pc.name == app.pc).unwrap_or(0))
 }
 
 fn state_symbol(app: &App, p: &Sheet, pc: &Pc) -> (Style, &'static str) {
@@ -522,7 +690,7 @@ fn state_symbol(app: &App, p: &Sheet, pc: &Pc) -> (Style, &'static str) {
 }
 
 fn about_pc(p: &mut Sheet, app: &App) {
-    const BAR: usize = 10;
+    let bar_length = if p.side { p.columns - 3 } else { 10 };
     let Some(pc) = app.chosen() else {
         if let Some(trouble) = &app.trouble {
             p.text(Plain, trouble);
@@ -554,14 +722,15 @@ fn about_pc(p: &mut Sheet, app: &App) {
     };
     let (style, symbol) = state_symbol(app, p, pc);
     let status = format!("{status}{person}");
-    let through = fit(&through, p.columns.saturating_sub(13 + width(&status)), p.s.more);
+    let through = fit(&through, if p.side { 60 } else { p.columns.saturating_sub(13 + width(&status)) }, p.s.more);
     fact(p, "Status", vec![(style, format!("{symbol} ")), (Plain, status), (Dim, through)]);
     let (bar, rest) = (p.s.bar, p.s.bar_rest);
-    let (more, room) = (p.s.more, p.columns);
+    let (more, room) = (p.s.more, if p.side { 200 } else { p.columns }); // there, it is wrapped
     // The part that the loaded models take is drawn differently, and named.
     let in_use = |m: Memory, part: fn(&Loaded) -> i64, what: &str| -> Line {
-        let cells =
-            |mib: i64| ((mib * BAR as i64 + m.total_mib / 2) / m.total_mib.max(1)).clamp(0, BAR as i64) as usize;
+        let cells = |mib: i64| {
+            ((mib * bar_length as i64 + m.total_mib / 2) / m.total_mib.max(1)).clamp(0, bar_length as i64) as usize
+        };
         let models = pc.loaded.iter().map(part).sum::<i64>().clamp(0, m.used_mib.max(0));
         let filled = cells(m.used_mib).max((models > 0) as usize);
         let of_models = if models > 0 { cells(models).clamp(1, filled) } else { 0 };
@@ -570,11 +739,11 @@ fn about_pc(p: &mut Sheet, app: &App) {
             text += &format!(", {} by {}", gb(models), fit(&loaded, 14, more));
         }
         let text = format!("{text:<21}");
-        let what = fit(what, room.saturating_sub(13 + BAR + 2 + width(&text) + 2).min(28), more);
+        let what = fit(what, room.saturating_sub(13 + bar_length + 2 + width(&text) + 2).min(28), more);
         vec![
             (Accent, bar.repeat(filled - of_models)),
             (Good, p.s.bar_model.repeat(of_models)),
-            (Dim, rest.repeat(BAR - filled)),
+            (Dim, rest.repeat(bar_length - filled)),
             (Plain, format!("  {text}")),
             (Plain, if models > 0 { format!("  {what}") } else { what }),
         ]
@@ -596,24 +765,25 @@ fn about_model(p: &mut Sheet, app: &App) {
     let title = if m.title.is_empty() { models::family(m) } else { &m.title };
     let maker = if m.maker.is_empty() { String::new() } else { format!("  by {}", m.maker) };
     fact(p, "Name", vec![(Plain, fit(title, 48, p.s.more)), (Dim, fit(&maker, 24, p.s.more))]);
+    let room = if p.side { 200 } else { p.columns - 12 };
     let names = [&m.parameters, &m.quant].into_iter().filter(|t| !t.is_empty()).cloned();
     let size = (m.size_gb > 0).then(|| format!("{} GB", m.size_gb));
     let speed = (m.tok_s > 0).then(|| format!("writes {} tok/s", m.tok_s));
     let context = (app.context_length() > 0).then(|| format!("{} context", models::show_context(app.context_length())));
     let size: Vec<String> = names.chain(size).chain(speed).chain(context).collect();
-    let size = if size.is_empty() { unknown() } else { vec![(Plain, fit(&size.join(", "), p.columns - 12, p.s.more))] };
+    let size = if size.is_empty() { unknown() } else { vec![(Plain, fit(&size.join(", "), room, p.s.more))] };
     fact(p, "Size", size);
     let takes = takes(p, app, m);
     fact(p, "Memory", takes);
     if !m.about.is_empty() {
-        fact(p, "Good at", vec![(Plain, fit(&m.about, p.columns - 12, p.s.more))]);
+        fact(p, "Good at", vec![(Plain, fit(&m.about, room, p.s.more))]);
     }
 }
 
 /// What a model needs of the PC's memory, and whether it can have that now.
 fn takes(p: &Sheet, app: &App, m: &Model) -> Line {
     let Some(pc) = app.chosen() else { return unknown() };
-    let room = p.columns - 14;
+    let room = if p.side { 200 } else { p.columns - 14 };
     if let Some(loaded) = pc.is_loaded(m) {
         let others = match loaded.running {
             0 => "loaded now; several people can use it at the same time".into(),
@@ -656,7 +826,7 @@ fn about_context(p: &mut Sheet, app: &App) {
         );
     }
     let advice = models::recommended(&forms);
-    let mut line = vec![(Dim, format!("{MARGIN}{:<11}", "Speed"))];
+    let mut line = vec![];
     for c in models::contexts(&forms) {
         let part = models::part_of_best(&forms, c).unwrap_or(0.0).clamp(0.0, 1.0);
         let bar = p.s.levels[(part * (p.s.levels.len() - 1) as f64).round() as usize];
@@ -675,7 +845,7 @@ fn about_context(p: &mut Sheet, app: &App) {
         false => format!(" best up to {}; slower than half after that", models::show_context(advice)),
     };
     line.push((Dim, text));
-    p.lines.push(line);
+    fact(p, "Speed", line);
 }
 
 fn unknown() -> Line {
@@ -683,28 +853,29 @@ fn unknown() -> Line {
 }
 
 fn fact(p: &mut Sheet, name: &str, what: Line) {
+    if p.side {
+        p.line(vec![(Dim, name)]);
+        for line in wrap(what, p.columns - 2) {
+            p.lines.push([(Plain, format!("{MARGIN}  "))].into_iter().chain(line).collect());
+        }
+        return;
+    }
     let name = (Dim, format!("{MARGIN}{name:<11}"));
     p.lines.push([name].into_iter().chain(what).collect());
 }
 
-fn approvals(app: &App, p: &Sheet) -> Line {
-    let one = |a: &Approval| {
-        let name = match a {
-            Approval::Own => "My own",
-            Approval::Manual => "Manual",
-            Approval::Edits => "Accept edits",
-            Approval::Plan => "Plan",
-            Approval::Auto => "Auto",
-            Approval::Bypass => "Bypass",
-        };
-        let risky = app.open && *a == Approval::Bypass;
-        let (style, tick) = match *a == app.approval() {
-            true => (if risky { WarnBold } else { AccentBold }, p.s.tick),
-            false => (Dim, " "),
-        };
-        (style, format!("{tick} {name}  "))
+fn approval(app: &App, s: &Symbols, a: Approval) -> Choice {
+    let [ask, edit, plan, auto, all] = s.approvals;
+    let c = match a {
+        Approval::Own => choice("", "My own"),
+        Approval::Manual => choice(ask, "Manual"),
+        Approval::Edits => choice(edit, "Accept edits"),
+        Approval::Plan => choice(plan, "Plan"),
+        Approval::Auto => choice(auto, "Auto"),
+        Approval::Bypass => choice(all, "Bypass"),
     };
-    app.approval_choices().iter().map(one).collect()
+    let risky = app.open && a == Approval::Bypass;
+    Choice { chosen: if risky { PillWarn } else { Pill }, ..c }
 }
 
 /// What the chosen approval means, shown while its row is selected.
@@ -715,7 +886,7 @@ fn about_approval(app: &App) -> (Style, &'static str) {
         (Approval::Edits, _) => "It changes files by itself, and asks before most commands.",
         (Approval::Plan, _) => "It only looks around and makes a plan, until you agree to it.",
         (Approval::Auto, _) => "It works by itself. The model checks each risky step first.",
-        (Approval::Bypass, false) if app.read_only => "It never asks. The sandbox keeps every file as it is.",
+        (Approval::Bypass, false) if app.read_only() => "It never asks. The sandbox keeps every file as it is.",
         (Approval::Bypass, false) => "It never asks. The sandbox protects everything outside this folder.",
         (Approval::Bypass, true) => return (Warn, "It never asks, and can change or delete any of your files."),
     };
@@ -796,15 +967,29 @@ fn summary(p: &mut Sheet, app: &App, pc: &Pc) {
         State::Off | State::Waking => format!("{pc} wakes up, then {tool} starts"),
         _ => format!("{tool} will run on {pc}"),
     };
-    let sandbox = match (app.read_only, app.internet) {
+    let some = app.edits == Edits::Selected && !app.read_only();
+    let sandbox = match (app.read_only(), app.internet) {
+        (false, false) if some => " in a sandbox without internet, with your selection.",
+        (false, true) if some => " in a sandbox with internet, with your selection.",
         (false, false) => " in a sandbox without internet.",
         (true, false) => " in a read-only sandbox without internet.",
         (false, true) => " in a sandbox with internet.",
         (true, true) => " in a read-only sandbox with internet.",
     };
     match app.open {
-        false => p.line(vec![(Plain, &start), (Dim, sandbox)]),
-        true => p.line(vec![(Plain, &start), (Plain, " "), (WarnBold, "without a sandbox"), (Plain, ".")]),
+        false => {
+            let start = fit(&start, p.columns - 2, p.s.more);
+            let sandbox = fit(sandbox, p.columns - 2 - width(&start), p.s.more);
+            p.line(vec![(Good, p.s.go), (Plain, " "), (Plain, &start), (Dim, &sandbox)])
+        }
+        true => p.line(vec![
+            (Warn, p.s.go),
+            (Plain, " "),
+            (Plain, &start),
+            (Plain, " "),
+            (WarnBold, "without a sandbox"),
+            (Plain, "."),
+        ]),
     }
 }
 
@@ -832,6 +1017,65 @@ fn folder(p: &mut Sheet, typed: &str, found: &[String], at: usize) {
     }
     let (left, right) = sides(p.s);
     p.keys(&[("Enter", "to use it"), (p.s.up_down, "choose"), (right, "open"), (left, "go up"), ("Esc", "back")]);
+}
+
+/// The files and folders, each with a symbol for whether it can be changed.
+fn paths(p: &mut Sheet, app: &App, dir: &str, found: &[Entry], at: usize) {
+    p.title("What can it change?", "The rest it can only read; the sandbox makes sure of that.");
+    let project = app.folder.file_name().map_or("/".into(), |n| n.to_string_lossy().into_owned());
+    let way: Vec<&str> = std::iter::once(&project[..]).chain(dir.split('/').filter(|d| !d.is_empty())).collect();
+    let way = way.join(&format!(" {} ", p.s.into));
+    let long = width(&way).saturating_sub(p.columns - 4); // its end says where one is
+    let way: String = way.chars().skip(long).collect();
+    p.line(vec![(Accent, icon(p.s, Row::Folder)), (Bold, &way)]);
+    let editable = app.selected();
+    let room = p.rows.saturating_sub(p.lines.len() + 6).max(3);
+    let from = (at + 1).saturating_sub(room);
+    let names = p.columns.min(80) - 32;
+    for i in (0..found.len() + 1).skip(from).take(room) {
+        let entry = i.checked_sub(1).map(|i| &found[i]);
+        let name = match entry {
+            None => "everything in here".into(),
+            Some(e) if e.folder => format!("{}/", e.name),
+            Some(e) => e.name.clone(),
+        };
+        let path = match entry {
+            None => dir.to_string(),
+            Some(e) if dir.is_empty() => e.name.clone(),
+            Some(e) => format!("{dir}/{}", e.name),
+        };
+        let (style, symbol, words) = match editable.state(&path) {
+            _ if entry.is_some_and(|e| e.fixed) => (Dim, p.s.bullet, "a link: as what it leads to"),
+            PathState::Full => (Good, p.s.full, "can be changed"),
+            PathState::Partial if editable.is(&path) => (Accent, p.s.partial, "in part, also new files"),
+            PathState::Partial => (Accent, p.s.partial, "in part"),
+            PathState::None => (Dim, p.s.none, "read only"),
+        };
+        let here = i == at;
+        let name = fit(&name, names, p.s.more);
+        let gap = " ".repeat(names - width(&name) + 2);
+        p.line(vec![
+            (Accent, if here { p.s.pointer } else { " " }),
+            (style, &format!(" {symbol} ")),
+            (if here { AccentBold } else { Plain }, &name),
+            (Dim, &format!("{gap}{words}")),
+        ]);
+    }
+    p.blank();
+    let left = (found.len() + 1).saturating_sub(from + room);
+    let more = if left > 0 { format!("{left} more below   ") } else { String::new() };
+    p.line(vec![
+        (Dim, &more),
+        (Good, p.s.full),
+        (Dim, " all of it   "),
+        (Accent, p.s.partial),
+        (Dim, " part of it   "),
+        (Dim, p.s.none),
+        (Dim, " read only"),
+    ]);
+    let (left, right) = sides(p.s);
+    let up = if dir.is_empty() { "back" } else { "up" };
+    p.keys(&[("Space", "to switch"), (p.s.up_down, "move"), (right, "open"), (left, up), ("Enter", "done")]);
 }
 
 /// The chats on this computer, as Claude Code shows them with --resume.
@@ -984,7 +1228,7 @@ fn keys(p: &mut Sheet) {
         ("Enter", "start, or do what the row says"),
         ("Up, Down, j, k", "move"),
         ("Left, Right, Space", "change a choice"),
-        ("p m t f s a c", "PC, model, tool, folder, sandbox, approval, your chats"),
+        ("p m t f s e a c", "one key for each: PC, model, tool, folder, ..."),
         ("?  q", "more, quit"),
     ] {
         p.line(vec![(Plain, &format!("  {key:<22}")), (Dim, what)]);

@@ -1,5 +1,5 @@
 
-  Secure Prompt 1.0.0
+  ◆ Secure Prompt 1.0.0
 
   Add another computer
   Run spr there, press i and paste this. It works once, and makes you alice on home.

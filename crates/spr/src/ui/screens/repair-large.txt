@@ -1,5 +1,5 @@
 
-  Secure Prompt 1.0.0  ·  alice
+  ◆ Secure Prompt 1.0.0  ·  alice
 
   ✓ Connected as alice
 

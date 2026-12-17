@@ -1,23 +1,24 @@
-  Secure Prompt 1.0.0  ·  alice
+  ◆ Secure Prompt 1.0.0  ·  alice
 
-  ❯ PC        ✓ ● gaming-pc  1 of 5
-    Model     ✓ qwen4
+  Computer and model ─────────────────────────────────────────────────────────
+  ❯ ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   × old-laptop
+    ✦ Model    ▐qwen4▌
+  Work ───────────────────────────────────────────────────────────────────────
+    ❖ Tool     ▐Claude Code▌  opencode   Codex   pi
+    ▤ Folder    /home/alice/code/website
+  What it may do ─────────────────────────────────────────────────────────────
+    ◈ Sandbox  ▐✓ On▌  ▲ Off
+    ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected
+    ⊕ Internet ▐○ Off▌  ⊕ On
+    ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌
 
-    Tool      ✓ Claude Code    opencode    Codex    pi
-    Folder      /home/alice/code/website
-
-    Sandbox   ✓ On    Off
-    Edits     ✓ This folder    Nothing
-    Internet  ✓ Off    On
-    Approval    Manual    Accept edits    Plan    Auto  ✓ Bypass
-    Chat      ✓ New    Your chats →
-
-  ── PC ──────────────────────────────────────────────────────────────────────
-  Status     ● ready, and nobody is using it  through home
-  Graphics   ━━━━━━────  14 of 24 GB in use   RTX 4090
-  Memory     ━━━───────  39 of 127 GB in use  RAM
-  Processor  AMD Ryzen 9 0000X, 32 threads, Windows 11
-  ────────────────────────────────────────────────────────────────────────────
-  Claude Code will run on gaming-pc in a sandbox without internet.
+    ❝ Chat     ▐+ New▌  Your chats →
+  ╭─ ▣ PC ───────────────────────────────────────────────────────────────────╮
+  │  Status     ● ready, and nobody is using it  through home                │
+  │  Graphics   ━━━━━━────  14 of 24 GB in use   RTX 4090                    │
+  │  Memory     ━━━───────  39 of 127 GB in use  RAM                         │
+  │  Processor  AMD Ryzen 9 0000X, 32 threads, Windows 11                    │
+  ╰──────────────────────────────────────────────────────────────────────────╯
+  ▶ Claude Code will run on gaming-pc in a sandbox without internet.
 
   Enter to start · ↑↓ move · ←→ change · ? more · q quit

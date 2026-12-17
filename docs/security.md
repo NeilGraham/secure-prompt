@@ -19,6 +19,10 @@
   help), io_uring and typing into the terminal.
 - **macOS:** a `sandbox-exec` profile with the same aims: no network, DNS, Unix sockets, launchd or AppleScript, and writes only to the project.
 
+**A selection** (`Edits: Selected`): each chosen part of the project is a mount of its own on Linux, writable or not, and a rule of its own on macOS. The folders
+above a protected path are held in place, so that it cannot be moved away and replaced. Paths through links are refused, because they could lead out of the
+project. A hard link to a protected file, in a part that can be changed, is another name for the same file and not protected.
+
 **Read-only** (`Edits: Nothing`): the project folder is not writable either: on Linux it is mounted read-only, on macOS the profile leaves it out. What the agent
 can still write is its own chat history and temporary files, both in memory.
 

@@ -38,6 +38,10 @@ struct Sheet<'a> {
     s: &'a Symbols,
     /// High and narrow, beside the choices: each fact gets lines of its own.
     side: bool,
+    /// There is room for more facts, each on a line of its own.
+    roomy: bool,
+    /// The box with what the PC has in use is on the page, so its bars are not needed here.
+    resources_shown: bool,
 }
 
 impl Sheet<'_> {
@@ -122,7 +126,15 @@ pub fn draw(app: &App, columns: usize, rows: usize) -> Vec<Line> {
     }
     let on_main = matches!(app.page, Page::Main);
     let most = if on_main && columns >= WIDE { MAX_WIDE } else { MAX_WIDTH };
-    let mut p = Sheet { lines: vec![], columns: columns.min(most) - 2 * MARGIN.len(), rows, s, side: false };
+    let mut p = Sheet {
+        lines: vec![],
+        columns: columns.min(most) - 2 * MARGIN.len(),
+        rows,
+        s,
+        side: false,
+        roomy: false,
+        resources_shown: false,
+    };
     if rows > MIN_SIZE.1 {
         p.blank();
     }
@@ -287,46 +299,88 @@ fn code(p: &mut Sheet, app: &App, invite: &Invite, until: Duration, copied: bool
 
 // --- the main page ---
 
-/// The choices, and a box with what the row that is pointed at means: below them or, in a wide
-/// window, beside them.
+/// The choices, a box with what the row that is pointed at means, and where there is room one with
+/// what the PC has free: below them or, in a wide window, beside them. The keys are at the bottom.
 fn main(p: &mut Sheet, app: &App) {
-    /// The box, the summary and the keys.
-    const BELOW: usize = 4 + 2 + 3;
+    const FOOTER: usize = 3; // the summary, a blank line, the keys
     let wide = p.columns + 2 * MARGIN.len() >= WIDE;
     let count = app.rows().len();
+    let top = p.lines.len();
+    let free = p.rows.saturating_sub(top + FOOTER);
+    let resources = resources(p, app, if wide { p.columns - (p.columns * 5 / 8).clamp(74, 82) - 1 } else { p.columns });
+    let mut body: Vec<Line> = vec![];
     if wide {
         let left = (p.columns * 5 / 8).clamp(74, 82);
-        let room = p.rows.saturating_sub(p.lines.len() + count + 2 + 3);
-        if room > 4 {
-            p.blank();
-        }
+        let room = free.saturating_sub(count + 3);
         let mut choices = choices(p, app, left - 4, room.saturating_sub(1));
         choices.iter_mut().for_each(|line| line.insert(0, (Plain, " ".into())));
-        let about = explanation(p, app, p.columns - left - 1, true);
-        // Both end at the same height, and it stays the same from row to row.
-        let height = choices.len().max(about.len()).max(16).min(p.rows.saturating_sub(p.lines.len() + 5));
-        let choices = boxed(p.s, vec![(Bold, " Start ".into())], choices, left, height);
-        let about = boxed(p.s, about_title(p, app), about, p.columns - left - 1, height);
-        for (a, b) in choices.into_iter().zip(about) {
-            p.lines.push([(Plain, MARGIN.into())].into_iter().chain(a).chain([(Plain, " ".into())]).chain(b).collect());
+        let right = p.columns - left - 1;
+        let height = (free.saturating_sub(1).min(36)).max(choices.len() + 2);
+        // The PC's resources below the explanation, as far as both fit.
+        let show = resources.as_ref().filter(|r| height >= r.len() + 2 + 10);
+        let below = show.map_or(0, |r| r.len() + 2);
+        p.resources_shown = show.is_some();
+        let inner = height - below - 2;
+        let mut about = boxed(p.s, about_title(p, app), explanation(p, app, right, true, inner), right, inner);
+        if let Some(r) = show {
+            about.extend(boxed(p.s, resources_title(p, app), r.clone(), right, r.len()));
         }
+        let choices = boxed(p.s, vec![(Bold, " Start ".into())], choices, left, height - 2);
+        body.extend(
+            choices.into_iter().zip(about).map(|(a, b)| a.into_iter().chain([(Plain, " ".into())]).chain(b).collect()),
+        );
     } else {
-        let room = p.rows.saturating_sub(p.lines.len() + count + BELOW);
-        if room > 4 {
-            p.blank();
+        // What more room than the least is spent on, in this order.
+        let mut extra = free.saturating_sub(count + 6);
+        if extra >= 11 {
+            extra -= 1;
+            body.push(vec![]); // under the title
         }
-        for line in choices(p, app, p.columns, room.min(10)) {
-            p.lines.push([(Plain, MARGIN.into())].into_iter().chain(line).collect());
+        let mut take = |n: usize| {
+            let yes = extra >= n;
+            if yes {
+                extra -= n;
+            }
+            yes
+        };
+        let heads = if take(4) {
+            4
+        } else if take(3) {
+            3
+        } else {
+            0
+        };
+        let gap = take(1);
+        let pc_box = resources.as_ref().filter(|r| take(r.len() + 3));
+        p.resources_shown = pc_box.is_some();
+        let spaced = heads == 4 && take(3);
+        // The explanation gets a line of its own for each fact, where all of them fit.
+        let wanted = explanation(p, app, p.columns, true, 20).len().saturating_sub(4);
+        let grown = (0..wanted.min(8)).take_while(|_| take(1)).count();
+        let roomy = grown == wanted && wanted > 0;
+        let choices = choices(p, app, p.columns, if spaced { 8 } else { heads });
+        body.extend(choices);
+        if gap {
+            body.push(vec![]);
         }
-        let about = explanation(p, app, p.columns, false);
-        // Always as many lines, so that nothing jumps.
-        for line in boxed(p.s, about_title(p, app), about, p.columns, 4) {
-            p.lines.push([(Plain, MARGIN.into())].into_iter().chain(line).collect());
+        let height = if roomy { 4 + grown } else { 4 };
+        let about = explanation(p, app, p.columns, roomy, height);
+        body.extend(boxed(p.s, about_title(p, app), about, p.columns, height));
+        if let Some(r) = pc_box {
+            body.push(vec![]);
+            body.extend(boxed(p.s, resources_title(p, app), r.clone(), p.columns, r.len()));
         }
+    }
+    for line in body {
+        p.lines.push([(Plain, MARGIN.into())].into_iter().chain(line).collect());
+    }
+    // The summary and the keys stay at the bottom of the window.
+    while p.lines.len() + FOOTER < p.rows.min(top + 60) {
+        p.blank();
     }
     if let Some((good, text)) = &app.note {
         let (style, symbol) = if *good { (Good, p.s.tick) } else { (Warn, p.s.warning) };
-        p.line(vec![(style, symbol), (Plain, &format!(" {text}"))]);
+        p.line(vec![(style, symbol), (Plain, &format!(" {}", fit(text, p.columns - 2, p.s.more)))]);
     } else if let Some(trouble) = app.trouble.as_ref().filter(|_| app.chosen().is_some() || app.row != Row::Pc) {
         let trouble = fit(trouble, p.columns - 2, p.s.more);
         p.line(vec![(Warn, p.s.warning), (Plain, &format!(" {trouble}"))]);
@@ -337,11 +391,14 @@ fn main(p: &mut Sheet, app: &App) {
     }
     let mut keys = vec![("Enter", "to start"), (p.s.up_down, "move"), (p.s.left_right, "change")];
     match app.row {
-        Row::Chat => keys[2] = (p.s.left_right, "new, or your chats"),
+        Row::Chat => keys = vec![("Enter", "your chats"), (p.s.up_down, "move"), (p.s.left_right, "new or last")],
         Row::Folder => keys = vec![("Enter", "to change it"), (p.s.up_down, "move")],
         Row::Model => keys[0] = ("Enter", "to compare"),
-        Row::Edits if app.edits == Edits::Selected => keys[0] = ("Enter", "to select"),
+        Row::Edits if app.edits == Edits::Selected => keys[0] = ("Enter", "to choose what"),
         _ => {}
+    }
+    if app.chosen().is_some_and(|pc| !pc.loaded.is_empty()) {
+        keys.push(("u", "unload"));
     }
     if app.servers.is_empty() {
         keys.push(("i", "use an invite"));
@@ -376,10 +433,33 @@ fn choices(p: &Sheet, app: &App, columns: usize, room: usize) -> Vec<Line> {
             (if here { Bold } else { Dim }, format!("{:<9}", label(row))),
         ];
         let used: usize = line.iter().map(|(_, t)| width(t)).sum();
-        line.extend(values(p, app, row, columns - used));
+        let hint = hint(p, app, row);
+        let length = |l: &Line| l.iter().map(|(_, t)| width(t)).sum::<usize>();
+        let values = values(p, app, row, columns - used);
+        let fits = hint.as_ref().is_some_and(|h| used + length(&values) + length(h) <= columns);
+        line.extend(values);
+        line.extend(hint.filter(|_| fits).into_iter().flatten());
         lines.push(line);
     }
     lines
+}
+
+/// Where Enter opens a list: said in the row, where it is pointed at.
+fn hint(p: &Sheet, app: &App, row: Row) -> Option<Line> {
+    let here = row == app.row;
+    let text = match row {
+        Row::Model if here && app.families().len() > 1 => "compare",
+        Row::Folder if here => "change",
+        Row::Edits if app.edits == Edits::Selected => {
+            if !here {
+                return Some(vec![(Dim, format!("  {}", fit(&app.selected().words(2), 30, p.s.more)))]);
+            }
+            "choose what it can change"
+        }
+        Row::Chat if here => "all your chats",
+        _ => return None,
+    };
+    Some(vec![(Plain, "  ".into()), (Pill, format!("{} {text} {}", p.s.enter, p.s.onward))])
 }
 
 fn icon(s: &Symbols, row: Row) -> &'static str {
@@ -400,14 +480,114 @@ fn icon(s: &Symbols, row: Row) -> &'static str {
     s.icons[at]
 }
 
+fn resources_title(p: &Sheet, app: &App) -> Line {
+    let pc = app.chosen().map_or("", |pc| &pc.name);
+    vec![(Accent, format!(" {}", icon(p.s, Row::Pc))), (Bold, fit(pc, 30, p.s.more)), (Dim, " now ".into())]
+}
+
+/// What the PC has in use, and what the chosen model would add: for a box beside or below the
+/// explanation. None where nothing is known of it.
+fn resources(p: &Sheet, app: &App, columns: usize) -> Option<Vec<Line>> {
+    let pc = app.chosen()?;
+    let side = columns < 60;
+    let inner = Sheet {
+        lines: vec![],
+        columns: columns - 2 - MARGIN.len() - 1,
+        rows: p.rows,
+        s: p.s,
+        side,
+        roomy: false,
+        resources_shown: false,
+    };
+    let bar_length = if side { inner.columns - 3 } else { inner.columns.saturating_sub(13 + 2 + 44).clamp(10, 24) };
+    let form = app.form().filter(|m| pc.is_loaded(m).is_none() && pc.state.usable());
+    let limits = pc.limits.and(app.limits);
+    let mut lines = Sheet { lines: vec![], ..inner };
+    let bar = |m: Memory, part: fn(&Loaded) -> i64, adds: i64, pct: Option<u8>, what: &str| -> Line {
+        let total = m.total_mib.max(1);
+        let cells = |mib: i64| ((mib * bar_length as i64 + total / 2) / total).clamp(0, bar_length as i64) as usize;
+        let loaded = pc.loaded.iter().map(part).sum::<i64>().clamp(0, m.used_mib.max(0));
+        let freed: i64 = form.map_or(0, |f| pc.replaced(f).iter().map(part).sum());
+        let now = m.used_mib;
+        let then = (now - freed + adds).max(0);
+        let over = pct.is_some_and(|pct| then * 100 > total * pct as i64) && adds > 0;
+        let (others, models) = (cells(now - loaded), cells(now).saturating_sub(cells(now - loaded)));
+        let added = cells(then).saturating_sub(cells(now));
+        let rest = bar_length.saturating_sub(others + models + added);
+        let mut rest_line = p.s.bar_rest.repeat(rest);
+        if let Some(pct) = pct {
+            let at = (bar_length * pct as usize / 100).saturating_sub(1);
+            if let Some(i) = at.checked_sub(others + models + added).filter(|i| *i < rest) {
+                rest_line = p.s.bar_rest.repeat(i) + p.s.limit + &p.s.bar_rest.repeat(rest - i - 1);
+            }
+        }
+        let mut words = format!("{} of {} GB {what}", gb(now), gb(m.total_mib));
+        if adds > 0
+            && let Some(f) = form
+        {
+            words = format!("{} of {} GB, {} with {}", gb(now), gb(m.total_mib), gb(then), fit(&f.name, 14, p.s.more));
+        }
+        if let Some(pct) = pct {
+            words += &format!(", limit {pct}%");
+        }
+        vec![
+            (Accent, p.s.bar.repeat(others)),
+            (Good, p.s.bar_model.repeat(models)),
+            (if over { Warn } else { Accent }, p.s.bar_adds.repeat(added)),
+            (Dim, rest_line),
+            (if over { Warn } else { Plain }, format!("  {words}")),
+        ]
+    };
+    let ram = pc.machine.as_ref().map(|m| Memory { used_mib: m.ram_used_mib, total_mib: m.ram_mib });
+    let vram = pc.card.as_ref().map(|c| c.memory);
+    if vram.is_none() && ram.is_none() {
+        return None;
+    }
+    let (vram_adds, ram_adds) = form.map_or((0, 0), |f| (f.vram_mib, f.ram_mib));
+    fact(
+        &mut lines,
+        "Graphics",
+        vram.map_or_else(unknown, |m| bar(m, |l| l.vram_mib, vram_adds, limits.vram_pct, "in use")),
+    );
+    fact(&mut lines, "Memory", ram.map_or_else(unknown, |m| bar(m, |l| l.ram_mib, ram_adds, limits.ram_pct, "in use")));
+    let loaded: Vec<String> = pc
+        .loaded
+        .iter()
+        .map(|l| match l.running {
+            0 => format!("{} (idle)", l.name),
+            n => format!("{} ({n} running)", l.name),
+        })
+        .collect();
+    let stays = match pc.keep_seconds {
+        0 => String::new(),
+        u64::MAX => ", kept by its owner".into(),
+        s => format!(", for {} more min if idle", s.div_ceil(60)),
+    };
+    let loaded = match loaded.is_empty() {
+        true => vec![(Dim, "nothing".to_string())],
+        false => vec![
+            (Good, format!("{} ", p.s.dot)),
+            (Plain, format!("{}{stays}", loaded.join(", "))),
+            (Dim, "  u unloads".into()),
+        ],
+    };
+    fact(&mut lines, "Loaded", loaded);
+    Some(lines.lines)
+}
+
 fn about_title(p: &Sheet, app: &App) -> Line {
     vec![(Accent, format!(" {}", icon(p.s, app.row))), (Bold, format!("{} ", label(app.row)))]
 }
 
 /// What the row that is pointed at means, for a box of this width.
-fn explanation(p: &Sheet, app: &App, columns: usize, side: bool) -> Vec<Line> {
-    let mut inner = Sheet { lines: vec![], columns: columns - 2 - MARGIN.len() - 1, rows: p.rows, s: p.s, side };
+fn explanation(p: &Sheet, app: &App, columns: usize, roomy: bool, height: usize) -> Vec<Line> {
+    let side = columns < 60;
+    let columns = columns - 2 - MARGIN.len() - 1;
+    let resources_shown = p.resources_shown;
+    let mut inner = Sheet { lines: vec![], columns, rows: p.rows, s: p.s, side, roomy, resources_shown };
     about(&mut inner, app);
+    // What does not fit, a fact at a time; the first ones matter most.
+    inner.lines.truncate(height);
     inner.lines
 }
 
@@ -541,7 +721,7 @@ fn values(p: &Sheet, app: &App, row: Row, room: usize) -> Line {
             Mark::None => choice("", name),
             Mark::Loaded => Choice { sign: (Good, s.dot), ..choice("", name) },
             // What cannot be started stays grey also when it is looked at.
-            Mark::Over => Choice { chosen: Dim, ..choice(s.cross, name) },
+            Mark::Over => Choice { chosen: PillQuiet, ..choice(s.cross, name) },
         }
     };
     match row {
@@ -587,11 +767,7 @@ fn values(p: &Sheet, app: &App, row: Row, room: usize) -> Line {
         Row::Chat => {
             let new = || choice(s.new, "New");
             match app.chat() {
-                Picked::New => {
-                    let mut line = show(&[new()], 0);
-                    line.push((Dim, format!("  Your chats {}", s.onward)));
-                    line
-                }
+                Picked::New => show(&[new()], 0),
                 Picked::Last => show(&[new(), choice("", "The last one here")], 1),
                 Picked::One(found) => show(&[new(), choice("", fit(&found.title, room - 12, s.more))], 1),
             }
@@ -748,6 +924,17 @@ fn about_pc(p: &mut Sheet, app: &App) {
             (Plain, if models > 0 { format!("  {what}") } else { what }),
         ]
     };
+    if p.resources_shown {
+        let card = pc.card.as_ref().map(|c| vec![(Plain, format!("{}, {} GB", c.name, gb(c.memory.total_mib)))]);
+        fact(p, "Graphics", card.unwrap_or_else(unknown));
+        let machine = pc.machine.as_ref().map(|m| {
+            let cpu = fit(&processor(&m.cpu), 30, more);
+            vec![(Plain, format!("{cpu}, {} threads, {} GB RAM", m.threads, gb(m.ram_mib)))]
+        });
+        fact(p, "Processor", machine.unwrap_or_else(unknown));
+        let system = pc.machine.as_ref().map(|m| vec![(Plain, printable(&m.system))]);
+        return fact(p, "System", system.unwrap_or_else(unknown));
+    }
     let card = pc.card.as_ref().map(|c| in_use(c.memory, |l| l.vram_mib, &c.name));
     let ram = pc.machine.as_ref().map(|m| Memory { used_mib: m.ram_used_mib, total_mib: m.ram_mib });
     let ram = ram.map(|m| in_use(m, |l| l.ram_mib, "RAM"));
@@ -762,6 +949,27 @@ fn about_pc(p: &mut Sheet, app: &App) {
 
 fn about_model(p: &mut Sheet, app: &App) {
     let Some(m) = app.form() else { return };
+    if p.roomy {
+        let title = if m.title.is_empty() { models::family(m) } else { &m.title };
+        fact(p, "Name", vec![(Bold, title.to_string())]);
+        for (name, value) in [("Made by", &m.maker), ("Parameters", &m.parameters), ("Quantized", &m.quant)] {
+            if !value.is_empty() {
+                fact(p, name, vec![(Plain, value.clone())]);
+            }
+        }
+        if m.size_gb > 0 {
+            fact(p, "On disk", vec![(Plain, format!("{} GB", m.size_gb))]);
+        }
+        if m.tok_s > 0 {
+            fact(p, "Writes", vec![(Plain, format!("{} tok/s", m.tok_s))]);
+        }
+        let takes = takes(p, app, m);
+        fact(p, "Memory", takes);
+        if !m.about.is_empty() {
+            fact(p, "Good at", vec![(Plain, m.about.clone())]);
+        }
+        return;
+    }
     let title = if m.title.is_empty() { models::family(m) } else { &m.title };
     let maker = if m.maker.is_empty() { String::new() } else { format!("  by {}", m.maker) };
     fact(p, "Name", vec![(Plain, fit(title, 48, p.s.more)), (Dim, fit(&maker, 24, p.s.more))]);

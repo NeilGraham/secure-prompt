@@ -51,6 +51,9 @@ What each entry can have, all but the name optional:
 
 Users see whether someone is signed in at the PC with the screen unlocked; `"show_presence": false` under `owner` turns that off.
 
+**Keeping the model loaded:** users can ask to keep it after their session, up to `most_keep_minutes` (120 if left out), or to unload it at once.
+It is unloaded only when no request runs and nobody else asked to keep it.
+
 **A limit:** `"limits": {"vram_pct": 80, "ram_pct": 80}` in `node.json` refuses to load a model that would bring the PC's graphics memory or RAM above that part, counting all that
 is in use there. Leave one out, or both, for no limit. People see such a model in grey. Using a model that is loaded already is never refused. The limit decides
 only what is loaded: an engine that fills the memory it finds, as Basalt does, needs its own settings as well (`vram-reserve-mib`, `ram-reserve-mib`).

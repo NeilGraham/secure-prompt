@@ -87,7 +87,16 @@ impl Ssh {
             loaded,
             together: 1,
             limits: Limits::default(),
+            keep_seconds: 0,
         }
+    }
+
+    /// How long the PC keeps the model after the last session: the task there reads this file.
+    pub async fn keep(&self, host: &str, minutes: u32) -> Result<()> {
+        let minutes = minutes.min(config::MOST_KEEP_MINUTES);
+        let written = self.script(host, &format!("echo {minutes} > /c/llm/logs/keep && echo done")).await;
+        anyhow::ensure!(written.is_some_and(|w| w.trim() == "done"), "{host} did not answer");
+        Ok(())
     }
 
     /// Wakes the PC over the local network and waits until it answers.

@@ -1,6 +1,5 @@
 
   ◆ Secure Prompt 1.0.0  ·  alice
-
   ╭─ Start ────────────────────────────────────────────────────────────────╮ ╭─ ◈ Sandbox ───────────────────────────╮
   │ Computer and model ─────────────────────────────────────────────────── │ │  Protects this computer from          │
   │   ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   1 of 5  │ │  mistakes: it gets only what the next │
@@ -16,9 +15,26 @@
   │   ⊕ Internet  ○ Off  ▐⊕ On▌                                            │ │                                       │
   │   ⚑ Approval  ? Manual   ↻ Auto  ▐» Bypass▌                            │ │                                       │
   │                                                                        │ │                                       │
-  │   ❝ Chat     ▐+ New▌  Your chats →                                     │ │                                       │
+  │   ❝ Chat     ▐+ New▌                                                   │ │                                       │
   │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ ╰───────────────────────────────────────╯
+  │                                                                        │ ╭─ ▣ gaming-pc now ─────────────────────╮
+  │                                                                        │ │  Graphics                             │
+  │                                                                        │ │    ━━━━━━━━━━━━━━━━━━━──────────────  │
+  │                                                                        │ │    14 of 24 GB in use                 │
+  │                                                                        │ │  Memory                               │
+  │                                                                        │ │    ━━━━━━━━━━───────────────────────  │
+  │                                                                        │ │    39 of 127 GB in use                │
+  │                                                                        │ │  Loaded                               │
+  │                                                                        │ │    nothing                            │
   ╰────────────────────────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯
+
   ▶ Claude Code will run on gaming-pc in a read-only sandbox with internet.
 
   Enter to start · ↑↓ move · ←→ change · ? more · q quit

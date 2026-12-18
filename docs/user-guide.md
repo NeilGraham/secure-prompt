@@ -91,11 +91,17 @@ Left and right change the PC; what is known about it is shown below. `Model` wor
 the others wait a moment. In the bars for graphics memory and RAM, the thick part is what the loaded models take and the thin part is everything else.
 Choosing another model loads it beside the first or in its place, as the PC is set up; `Memory` below the model says which.
 
+**After a session** spr asks whether the model stays loaded for your next one, and how long (←→), or is unloaded now. It unloads only if nobody else uses it
+or asked to keep it, and the PC's owner sets the longest time. `spr keep 15` answers once for all, `spr keep ask` asks again. In the menu, `u` unloads what
+is loaded on the chosen PC and not in use.
+
 **A limit** keeps part of a PC free for other things. Press `?` to set yours, for graphics memory and for RAM, or use `spr limit 80`. It counts everything
 in use there, not only models. The owner can set one, too, and the stricter one counts. Models that would go over it are grey with a cross (`×`): you can look
 at them and see what is missing, and not start them. A model that is loaded already can always be used, because that takes nothing more.
 
 ![What a longer context costs](images/context.png)
+
+![In a tall window: every fact, and what the PC would have in use with the chosen model](images/main-tall.png)
 
 ![Comparing models](images/models.png)
 
@@ -151,7 +157,8 @@ spr wake gaming-pc
 spr bench gaming-pc                # measure how fast its models write; the menu shows it
 spr bench gaming-pc --contexts     # and what longer contexts cost there (takes a while)
 spr limit 80                       # at most 80% of a PC's memory in use; also --vram 80, --ram off, off
-spr keep 15                        # PCs over SSH keep the model loaded this many minutes after you stop
+spr keep 15                        # keep the model loaded 15 minutes after a session; 0 unloads it; ask asks
+spr unload gaming-pc               # unload it now, unless someone else uses it
 spr update                         # newer versions of the tools
 spr doctor                         # check and repair the sandbox
 spr usage                          # your own record of requests

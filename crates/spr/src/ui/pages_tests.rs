@@ -199,7 +199,7 @@ fn loaded_models_and_limits() {
 #[test]
 fn the_users_limits() {
     let mut a = app(Page::Main);
-    press(&mut a, &[KeyCode::Char('?'), KeyCode::Char('5')]);
+    press(&mut a, &[KeyCode::Char('?'), KeyCode::Char('6')]);
     assert_eq!(a.key(KeyCode::Enter), Some(Do::Remember));
     press(&mut a, &[KeyCode::Down, KeyCode::Enter]);
     assert_eq!((a.last().limits.vram_pct, a.last().limits.ram_pct), (Some(80), Some(90)));
@@ -318,7 +318,8 @@ fn looking_through_the_chats() {
     press(&mut a, &[KeyCode::Down, KeyCode::Down, KeyCode::Down, KeyCode::Enter]);
     assert_eq!(a.options().mode, Mode::Open { my_settings: false }, "it was made without a sandbox");
     std::fs::remove_dir(dir).unwrap();
-    a.chats.clear();
+    assert!(a.note.as_ref().is_some_and(|(_, n)| n.contains("goes on without it")), "it says so");
+    (a.chats, a.note) = (vec![], None);
     a.page = list();
     check("chats-none", &a);
 }
@@ -592,8 +593,14 @@ fn pictures() {
     ];
     there.loaded = vec![Loaded { name: "qwen4".into(), vram_mib: 10 * 1024, ram_mib: 11 * 1024, running: 0 }];
     a.limits.vram_pct = Some(90);
-    draw_to("main", &a, 120, 25);
+    draw_to("main", &a, 140, 38);
     draw_to("main-small", &a, 80, 24);
+    a.row = Row::Model;
+    a.take_kind_named("deepseek");
+    draw_to("main-tall", &a, 92, 46);
+    draw_to("main-wide-model", &a, 140, 38);
+    a.take_kind_named("qwen4");
+    a.row = Row::Pc;
     a.row = Row::Context;
     draw_to("context", &a, 80, 24);
     a.row = Row::Pc;
@@ -601,6 +608,7 @@ fn pictures() {
     draw_to("no-sandbox", &a, 80, 24);
     a.key(KeyCode::Char('s'));
     (a.row, a.edits) = (Row::Edits, Edits::Selected);
+    draw_to("edits-row", &a, 92, 46);
     let folder = |name: &str| Entry { name: name.into(), folder: true, fixed: false };
     let file = |name: &str| Entry { name: name.into(), folder: false, fixed: false };
     let paths = &mut a.selections.entry(a.folder.clone()).or_default().paths;
@@ -682,16 +690,25 @@ fn how_much_it_asks() {
 #[test]
 fn how_long_the_model_stays() {
     let mut a = app(Page::Main);
-    assert_eq!(a.more_items().len(), 7, "not offered without a PC over SSH");
-    let to = crate::config::SshPc { host: "attic".into(), mac: None };
-    a.pcs.as_mut().unwrap()[3].way = crate::pcs::Way::Ssh(to);
+    assert_eq!(a.more_items().len(), 8);
+    assert!(a.ask_after, "asked after each session, at first");
     a.key(KeyCode::Char('?'));
     assert_eq!(a.key(KeyCode::Char('5')), Some(Do::Remember));
-    assert_eq!(a.last().keep_minutes, Some(15));
-    check("more-ssh", &a);
-    let presses = [KeyCode::Enter; 4];
-    press(&mut a, &presses);
-    assert_eq!(a.keep_minutes, 0);
+    assert_eq!((a.last().ask_after, a.last().keep_minutes), (Some(false), Some(0)), "unloaded at once");
+    press(&mut a, &[KeyCode::Enter, KeyCode::Enter]);
+    assert_eq!(a.keep_minutes, 15);
+    check("more-keep", &a);
+    press(&mut a, &[KeyCode::Enter; 4]);
+    assert!(a.ask_after && a.keep_minutes == 5, "and asking again");
+    // Unloading is offered where something is loaded.
+    a.page = Page::Main;
+    assert_eq!(a.key(KeyCode::Char('u')), None);
+    a.pcs.as_mut().unwrap()[0].loaded = vec![fleet_common::api::Loaded { name: "qwen4".into(), ..Default::default() }];
+    assert_eq!(a.key(KeyCode::Char('u')), Some(Do::Unload));
+    assert!(text(&a, 80, 24).contains("u unload"));
+    // The list of chats opens with Enter, as the other lists do.
+    a.row = Row::Chat;
+    assert_eq!(a.key(KeyCode::Enter), Some(Do::ReadChats));
 }
 
 #[test]

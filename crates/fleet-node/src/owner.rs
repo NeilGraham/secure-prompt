@@ -75,7 +75,6 @@ fn claimed(flag: &Path) -> bool {
 
 pub async fn watch_for_ever(gateway: Arc<Gateway>) {
     let config = &gateway.config;
-    let idle_stop = Duration::from_secs(config.idle_stop_minutes * 60);
     let mut watch = Watch::default();
     let mut waited = Duration::ZERO;
     loop {
@@ -95,7 +94,8 @@ pub async fn watch_for_ever(gateway: Arc<Gateway>) {
         waited = if busy.is_some() { waited + WATCH_EVERY } else { Duration::ZERO };
         let for_owner = busy.is_some() && (live.active == 0 || waited > FINISH_WITHIN);
         // Still holding `live`, so no request can start in between.
-        if for_owner || !gateway.eyes.reachable() || (live.active == 0 && !idle_stop.is_zero() && idle > idle_stop) {
+        let over = live.loaded_until(config.idle_stop_minutes).is_some_and(|until| until <= std::time::Instant::now());
+        if for_owner || !gateway.eyes.reachable() || (live.active == 0 && idle > Duration::ZERO && over) {
             gateway.engine.stop();
         }
     }

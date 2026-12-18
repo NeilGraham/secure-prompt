@@ -8,7 +8,7 @@ use crate::{
     config::{self, Last, Login},
     editable::{self, Editable, Entry, Selection},
     models,
-    pcs::{Pc, State, Way},
+    pcs::{Pc, State},
     run::{Mode, Options},
     term::MIN_PASSWORD,
     tools::{self, Tool},
@@ -155,6 +155,8 @@ pub enum Do {
     /// Look through the chats on this computer.
     ReadChats,
     Install,
+    /// Unload what is loaded on the chosen PC, unless someone uses it.
+    Unload,
     /// Run the command that repairs the sandbox.
     Fix,
     CheckSandbox,
@@ -233,6 +235,8 @@ pub struct App {
     /// Chosen with a sandbox, which is remembered, and without one, which is not.
     pub approvals: [Option<Approval>; 2],
     pub keep_minutes: u32,
+    /// Asks after each session whether to keep the model.
+    pub ask_after: bool,
     /// The user's own; a PC's owner can have set one, too.
     pub limits: Limits,
     pub folder: PathBuf,
@@ -274,6 +278,7 @@ impl App {
             my_settings: false,
             approvals: [last.approval.parse().ok(), None],
             keep_minutes: last.keep_minutes.unwrap_or(config::KEEP_MINUTES),
+            ask_after: last.ask_after.unwrap_or(true),
             limits: last.limits,
             folder,
             chat: Picked::New,
@@ -296,6 +301,7 @@ impl App {
             tool: self.tool.name().into(),
             approval: self.approvals[0].map_or("", Approval::name).into(),
             keep_minutes: Some(self.keep_minutes),
+            ask_after: Some(self.ask_after),
             limits: self.limits,
         }
     }
@@ -530,8 +536,17 @@ impl App {
         }
         self.tool = found.tool;
         self.set_folder(found.folder.clone());
+        let was_open = self.open;
         (self.open, self.my_settings) = (found.place != Place::Sandbox, found.place == Place::Own);
         (self.page, self.row, self.note) = (Page::Main, Row::Chat, None);
+        // Where a chat is kept decides where it goes on. Say so when that changes the sandbox.
+        self.note = match (was_open, self.open) {
+            (true, false) => {
+                Some((false, "This chat was made in the sandbox, so it goes on there: the sandbox is on again.".into()))
+            }
+            (false, true) => Some((false, "This chat was made without the sandbox, so it goes on without it.".into())),
+            _ => None,
+        };
         self.chat = Picked::One(Box::new(found));
     }
 
@@ -741,6 +756,8 @@ impl App {
                 return Some(Do::ReadChats);
             }
             KeyCode::Char('e') => self.turn(Row::Edits),
+            KeyCode::Char('u') if self.chosen().is_some_and(|pc| !pc.loaded.is_empty()) => return Some(Do::Unload),
+            KeyCode::Enter if self.row == Row::Chat => return Some(Do::ReadChats),
             KeyCode::Enter if self.row == Row::Edits && self.edits == Edits::Selected => {
                 self.open_paths(String::new(), None)
             }
@@ -867,6 +884,12 @@ impl App {
         }
     }
 
+    #[cfg(test)]
+    pub fn take_kind_named(&mut self, family: &str) {
+        let at = self.kinds().0.iter().position(|m| models::family(m) == family);
+        at.into_iter().for_each(|at| self.take_kind(at));
+    }
+
     /// The same, for an entry that is one of them.
     fn take(&mut self, entry: &Model) {
         let at = self.kinds().0.iter().position(|m| m.name == entry.name);
@@ -939,8 +962,7 @@ impl App {
 
     /// What "more" offers here.
     pub fn more_items(&self) -> Vec<More> {
-        let over_ssh = self.pcs.iter().flatten().any(|p| matches!(p.way, Way::Ssh(_)));
-        let keep = over_ssh.then_some(More::Keep);
+        let keep = Some(More::Keep);
         let password = self.unlocked.then_some(More::Password);
         let first = [More::Servers, More::Sandbox, More::Update];
         let last = [More::GraphicsLimit, More::RamLimit, More::Keys];
@@ -955,8 +977,15 @@ impl App {
             More::Password => self.page = choose(Why::Changing),
             More::Servers => self.page = Page::Servers { at: 0 },
             More::Keep => {
+                // Asking, then each time without asking, then asking again.
                 const STEPS: [u32; 6] = [0, 5, 15, 30, 60, 120];
-                self.keep_minutes = STEPS.into_iter().find(|s| *s > self.keep_minutes).unwrap_or(0);
+                match self.ask_after {
+                    true => (self.ask_after, self.keep_minutes) = (false, 0),
+                    false => match STEPS.into_iter().find(|s| *s > self.keep_minutes) {
+                        Some(next) => self.keep_minutes = next,
+                        None => (self.ask_after, self.keep_minutes) = (true, config::KEEP_MINUTES),
+                    },
+                }
                 return Some(Do::Remember);
             }
             limit @ (More::GraphicsLimit | More::RamLimit) => {
@@ -995,12 +1024,13 @@ impl More {
             More::Password => ("Change your password", "It opens your encrypted history on this computer"),
             More::Servers => ("Servers and computers", "Use an invite, or add another computer of yours"),
             More::Keep => {
-                let time = match app.keep_minutes {
-                    0 => "not at all".into(),
-                    minutes => format!("{minutes} minutes"),
+                let time = match (app.ask_after, app.keep_minutes) {
+                    (true, _) => "ask each time".into(),
+                    (false, 0) => "unload it at once".into(),
+                    (false, minutes) => format!("keep it {minutes} minutes"),
                 };
-                let explanation = "After you stop, on PCs over SSH. Enter changes it";
-                return (format!("Keep the model loaded: {time}"), explanation);
+                let explanation = "Whether the model stays loaded for your next session. Enter changes it";
+                return (format!("After a session: {time}"), explanation);
             }
             limit @ (More::GraphicsLimit | More::RamLimit) => {
                 let (name, pct) = match limit {

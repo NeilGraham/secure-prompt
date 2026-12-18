@@ -50,6 +50,13 @@ pub struct Config {
     /// How much of the PC's memory may be in use when a model is loaded. Without it, no limit.
     #[serde(default)]
     limits: Limits,
+    /// The longest time a user can ask to keep the model loaded after a session.
+    #[serde(default = "most_keep")]
+    most_keep_minutes: u32,
+}
+
+fn most_keep() -> u32 {
+    120
 }
 
 fn two() -> usize {

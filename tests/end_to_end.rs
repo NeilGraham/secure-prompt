@@ -593,6 +593,11 @@ fn the_menu_from_the_first_start_to_a_chat_and_back() {
     t.wait("it gets only what the next rows allow");
     t.press("\r");
     t.wait("SANDBOX");
+    // Afterwards it asks about the model, and Ctrl+C does not end that.
+    t.wait("What about qwen4 on gaming-pc?");
+    t.press("\x03");
+    t.wait("Ctrl+C does not stop this");
+    t.press("\x1b[B\r"); // unload it
     t.wait("Your chat is stored encrypted.");
     everything += &t.forget();
     t.press("q");
@@ -752,6 +757,26 @@ async fn a_model_over_the_owners_limit_is_not_loaded() {
         limits.contains("Graphics memory: at most 80%") && limits.contains("RAM:             no limit"),
         "{limits}"
     );
+}
+
+/// After a session the model stays as long as asked; unloading waits for nobody else.
+#[test]
+fn keeping_and_unloading_the_model() {
+    let f = Fleet::start_with(|config| config["idle_stop_minutes"] = 1.into());
+    f.joined("alice");
+    f.ok("alice", &["install", "claude"], &[]);
+    f.ok("alice", &["keep", "15"], &[]);
+    let out = f.ok("alice", &["run", "claude", "--no-sandbox", "--", "say", "hi"], &[PASSWORD]);
+    assert!(out.contains("qwen4 stays loaded on gaming-pc for 15 minutes"), "{out}");
+    wait_until("the report", || f.ok("alice", &["status"], &[PASSWORD]).contains("qwen4 is loaded"));
+    let out = f.ok("alice", &["unload", "gaming-pc"], &[PASSWORD]);
+    assert!(out.contains("qwen4 is unloaded on gaming-pc"), "{out}");
+    wait_until("the engine to stop", || f.ok("alice", &["status"], &[PASSWORD]).contains("on, "));
+    // Nothing to unload is said as well.
+    assert!(f.ok("alice", &["unload", "gaming-pc"], &[PASSWORD]).contains("unloaded"));
+    f.ok("alice", &["keep", "0"], &[]);
+    let out = f.ok("alice", &["run", "claude", "--no-sandbox", "--", "say", "hi"], &[PASSWORD]);
+    assert!(out.contains("qwen4 is unloaded on gaming-pc"), "{out}");
 }
 
 #[test]

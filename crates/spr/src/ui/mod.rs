@@ -50,6 +50,7 @@ enum Event {
     Installed(Result<Installed>),
     Updated(Result<Vec<String>>),
     Woken(Result<Pc>),
+    Unloaded(Result<String>),
     Chats(Result<Vec<Found>>),
     /// The terminal is gone, or the system shuts down.
     #[cfg_attr(windows, allow(dead_code))]
@@ -304,6 +305,15 @@ impl Menu {
                 }
                 self.work(async move { Event::Installed(release.install().await) });
             }
+            Do::Unload => {
+                let pc = self.app.chosen()?.clone();
+                let names = pc.loaded.iter().map(|l| l.name.clone()).collect::<Vec<_>>().join(", ");
+                self.app.busy(format!("Unloading {names} on {}", pc.name), "", true);
+                self.work(async move {
+                    let kept = pcs::keep(&pc, &Ssh::default(), 0).await;
+                    Event::Unloaded(kept.map(|k| pcs::kept_words(&pc.name, &names, 0, &k)))
+                });
+            }
             Do::Update => {
                 self.app.busy("Looking for newer versions", "", true);
                 self.work(async { Event::Updated(tools::update().await) });
@@ -505,6 +515,13 @@ impl Menu {
                 self.app.page = Page::Chats { typed: Field::default(), at: 0, here: false, preview: false };
             }
             Event::Chats(Err(e)) => self.failed("Your chats could not be read", e),
+            Event::Unloaded(result) => {
+                match result {
+                    Ok(words) => self.app.say(true, words),
+                    Err(e) => self.app.say(false, format!("{e:#}")),
+                }
+                self.watch_pcs(); // so that it shows at once
+            }
             Event::Woken(Ok(pc)) => {
                 if let Some(known) = self.app.pcs.iter_mut().flatten().find(|p| p.name == pc.name) {
                     *known = pc;

@@ -1,5 +1,4 @@
   ◆ Secure Prompt 1.0.0  ·  alice
-
   Computer and model ─────────────────────────────────────────────────────────
     ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   × old-laptop
     ✦ Model    ▐qwen4▌
@@ -13,6 +12,7 @@
     ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌
 
   ❯ ❝ Chat      + New  ▐Repair the login after a password change▌
+
   ╭─ ❝ Chat ─────────────────────────────────────────────────────────────────╮
   │  You  The login page shows an error after the password was changed. Can… │
   │  It   The session cookie keeps the old key. I changed `renew()` so that… │
@@ -21,4 +21,4 @@
   ╰──────────────────────────────────────────────────────────────────────────╯
   ▶ Claude Code will run on gaming-pc in a sandbox without internet.
 
-  Enter to start · ↑↓ move · ←→ new, or your chats · ? more · q quit
+  Enter your chats · ↑↓ move · ←→ new or last · ? more · q quit

@@ -12,7 +12,7 @@
     ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected
     ⊕ Internet ▐○ Off▌  ⊕ On
     ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌
-    ❝ Chat     ▐+ New▌  Your chats →
+    ❝ Chat     ▐+ New▌
   ╭─ ◧ Quant ────────────────────────────────────────────────────────────────╮
   │  Name       Qwen4 35B A3B  by Alibaba                                    │
   │  Size       35B, Q4_XS, 21 GB, 128K context                              │

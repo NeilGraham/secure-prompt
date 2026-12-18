@@ -1,5 +1,4 @@
   ◆ Secure Prompt 1.0.0  ·  alice
-
   Computer and model ─────────────────────────────────────────────────────────
   ❯ ▣ PC        ● gaming-pc   ○ office-pc   ■ studio  ▐· attic▌  × old-laptop
   Work ───────────────────────────────────────────────────────────────────────
@@ -11,13 +10,15 @@
     ⊕ Internet ▐○ Off▌  ⊕ On
     ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌
 
-    ❝ Chat     ▐+ New▌  Your chats →
+    ❝ Chat     ▐+ New▌
+
   ╭─ ▣ PC ───────────────────────────────────────────────────────────────────╮
   │  Status     · off; it will be woken when you start  through home         │
   │  Graphics   known when it is on                                          │
   │  Memory     known when it is on                                          │
   │  Processor  known when it is on                                          │
   ╰──────────────────────────────────────────────────────────────────────────╯
+
   ▶ attic wakes up, then Claude Code starts in a sandbox without internet.
 
   Enter to start · ↑↓ move · ←→ change · ? more · q quit

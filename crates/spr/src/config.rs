@@ -68,8 +68,10 @@ pub struct Last {
     pub tool: String,
     /// Of the sandbox only.
     pub approval: String,
-    /// How long a PC over SSH keeps the model loaded after the last session.
+    /// How long the model stays loaded after a session, for the next one.
     pub keep_minutes: Option<u32>,
+    /// Whether to ask that after each session; none: yes.
+    pub ask_after: Option<bool>,
     /// How much of a PC's memory the user wants in use at most. Its owner can have a limit, too.
     pub limits: Limits,
 }
@@ -80,6 +82,10 @@ pub const MOST_KEEP_MINUTES: u32 = 720;
 
 pub fn keep_minutes() -> u32 {
     last().keep_minutes.unwrap_or(KEEP_MINUTES).min(MOST_KEEP_MINUTES)
+}
+
+pub fn ask_after() -> bool {
+    last().ask_after.unwrap_or(true)
 }
 
 fn env_dir(name: &str) -> Option<PathBuf> {

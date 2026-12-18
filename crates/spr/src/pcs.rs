@@ -11,6 +11,7 @@ use crate::{
 use anyhow::{Context, Result, bail};
 use fleet_common::{
     api::{self, Loaded, Machine, Model},
+    http::{self, hyper},
     printable,
     room::{Limits, Memory, Over, Room},
 };
@@ -76,6 +77,8 @@ pub struct Pc {
     pub together: usize,
     /// What its owner allows.
     pub limits: Limits,
+    /// How long what is loaded stays if nobody uses it, at most.
+    pub keep_seconds: u64,
 }
 
 /// A processor's name without what is the same in all of them.
@@ -120,9 +123,9 @@ impl Pc {
             None => State::Unreachable,
         };
         let (mut models, mut context, mut card, mut machine, mut person) = (vec![], 0, None, None, false);
-        let (mut loaded, mut together, mut limits) = (vec![], 1, Limits::default());
+        let (mut loaded, mut together, mut limits, mut keep_seconds) = (vec![], 1, Limits::default(), 0);
         if let Some(s) = n.status {
-            (loaded, together, limits) = (s.loaded, s.together.max(1), s.limits);
+            (loaded, together, limits, keep_seconds) = (s.loaded, s.together.max(1), s.limits, s.keep_seconds);
             loaded.retain(|l| plain_model(&l.name));
             card = s.gpus.first().map(|g| Card::new(&g.name, g.used_mib, g.total_mib));
             machine = s.machine;
@@ -132,7 +135,7 @@ impl Pc {
         let node = printable(&n.name);
         let name = if several { format!("{node}@{}", server.login.name) } else { node };
         let way = Way::Gateway { url: n.url, server: server.clone(), node: n.name };
-        Pc { name, way, state, models, person, context, card, machine, loaded, together, limits }
+        Pc { name, way, state, models, person, context, card, machine, loaded, together, limits, keep_seconds }
     }
 
     fn room(&self) -> Room<'_> {
@@ -270,6 +273,53 @@ fn best(pcs: &[Pc]) -> Option<&Pc> {
     })
 }
 
+/// Keeps what is loaded there for so many more minutes, for the next session; 0 unloads it, if
+/// nobody else uses it or asked to keep it.
+pub async fn keep(pc: &Pc, ssh: &Ssh, minutes: u32) -> Result<api::Kept> {
+    match &pc.way {
+        Way::Ssh(to) => {
+            ssh.keep(&to.host, minutes).await?;
+            Ok(api::Kept {
+                seconds: minutes as u64 * 60,
+                others: false,
+                most_minutes: crate::config::MOST_KEEP_MINUTES,
+            })
+        }
+        Way::Gateway { url, server, .. } => {
+            let uri: hyper::Uri = format!("{url}{}", api::KEEP).parse()?;
+            let (connection, headers) = server.connect(&uri).await?;
+            let mut req = hyper::Request::post(uri).header("content-type", "application/json");
+            for (name, value) in headers {
+                req = req.header(name, value);
+            }
+            let reply = connection.send(req.body(http::full(serde_json::to_vec(&api::Keep { minutes })?))?).await?;
+            let status = reply.status();
+            let body = http::read(reply.into_body(), 64 << 10).await?;
+            if status == 401 {
+                server.renew().await;
+            }
+            anyhow::ensure!(status == 200, "{} said no: {}", pc.name, printable(&String::from_utf8_lossy(&body)));
+            Ok(serde_json::from_slice(&body)?)
+        }
+    }
+}
+
+/// What happened, in words.
+pub fn kept_words(pc: &str, model: &str, minutes: u32, kept: &api::Kept) -> String {
+    match (minutes, kept.others, kept.seconds) {
+        (0, true, _) => format!("{model} stays loaded on {pc}: someone else uses it, or wants it kept."),
+        (0, false, _) => format!("{model} is unloaded on {pc}."),
+        (_, _, 0) => format!("Nothing is loaded on {pc} any more."),
+        (m, _, s) if s == u64::MAX => {
+            format!("{model} stays loaded on {pc}: its owner keeps it so (you asked for {m} min).")
+        }
+        (m, _, s) if m > kept.most_minutes => {
+            format!("{model} stays loaded on {pc} for {} minutes, the most its owner allows.", s.div_ceil(60))
+        }
+        (_, _, s) => format!("{model} stays loaded on {pc} for {} minutes.", s.div_ceil(60)),
+    }
+}
+
 /// Turns a PC on if it is off, and waits until it can be used.
 pub async fn wake(pc: &Pc, ssh: &Ssh) -> Result<Pc> {
     let woken = match &pc.way {
@@ -365,6 +415,7 @@ pub mod tests {
             loaded: vec![],
             together: 1,
             limits: Limits::default(),
+            keep_seconds: 0,
         }
     }
 

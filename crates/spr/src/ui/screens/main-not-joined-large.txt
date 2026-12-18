@@ -1,24 +1,40 @@
 
   ◆ Secure Prompt 1.0.0
-
   ╭─ Start ────────────────────────────────────────────────────────────────╮ ╭─ ▣ PC ────────────────────────────────╮
   │ Computer and model ─────────────────────────────────────────────────── │ │  Status                               │
   │ ❯ ▣ PC       ▐● gaming-pc▌                                             │ │    ● ready, and nobody is using it    │
   │   ✦ Model    ▐qwen4▌                                                   │ │    through home                       │
   │                                                                        │ │  Graphics                             │
-  │ Work ───────────────────────────────────────────────────────────────── │ │    ━━━━━━━━━━━━━━━━━━━──────────────  │
-  │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │    14 of 24 GB in use   RTX 4090      │
-  │   ▤ Folder    /home/alice/code/website                                 │ │  Memory                               │
-  │                                                                        │ │    ━━━━━━━━━━───────────────────────  │
-  │ What it may do ─────────────────────────────────────────────────────── │ │    39 of 127 GB in use  RAM           │
-  │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │  Processor                            │
-  │   ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected                   │ │    AMD Ryzen 9 0000X, 32 threads,     │
-  │   ⊕ Internet ▐○ Off▌  ⊕ On                                             │ │    Windows 11                         │
+  │ Work ───────────────────────────────────────────────────────────────── │ │    RTX 4090, 24 GB                    │
+  │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │  Processor                            │
+  │   ▤ Folder    /home/alice/code/website                                 │ │    AMD Ryzen 9 0000X, 32 threads, 127 │
+  │                                                                        │ │    GB RAM                             │
+  │ What it may do ─────────────────────────────────────────────────────── │ │  System                               │
+  │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │    Windows 11                         │
+  │   ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected                   │ │                                       │
+  │   ⊕ Internet ▐○ Off▌  ⊕ On                                             │ │                                       │
   │   ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌  │ │                                       │
   │                                                                        │ │                                       │
-  │   ❝ Chat     ▐+ New▌  Your chats →                                     │ │                                       │
+  │   ❝ Chat     ▐+ New▌                                                   │ │                                       │
   │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ ╰───────────────────────────────────────╯
+  │                                                                        │ ╭─ ▣ gaming-pc now ─────────────────────╮
+  │                                                                        │ │  Graphics                             │
+  │                                                                        │ │    ━━━━━━━━━━━━━━━━━━━──────────────  │
+  │                                                                        │ │    14 of 24 GB in use                 │
+  │                                                                        │ │  Memory                               │
+  │                                                                        │ │    ━━━━━━━━━━───────────────────────  │
+  │                                                                        │ │    39 of 127 GB in use                │
+  │                                                                        │ │  Loaded                               │
+  │                                                                        │ │    nothing                            │
   ╰────────────────────────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯
+
   ▶ Claude Code will run on gaming-pc in a sandbox without internet.
 
   Enter to start · ↑↓ move · ←→ change · i use an invite · ? more · q quit

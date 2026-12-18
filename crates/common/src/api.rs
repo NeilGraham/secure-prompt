@@ -23,6 +23,30 @@ pub fn allowed(method: &str, path: &str) -> bool {
     )
 }
 
+/// The calls to a model PC itself, from spr, never from an agent.
+pub fn control(method: &str, path: &str) -> bool {
+    matches!((method, path), ("POST", KEEP))
+}
+
+/// How long the model stays loaded for the one who asks; 0 unloads it if nobody needs it.
+pub const KEEP: &str = "/fleet/keep";
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Keep {
+    pub minutes: u32,
+}
+
+/// What a model PC answers to `Keep`.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Kept {
+    /// How long it stays loaded now, at most, if nobody uses it; 0: it was unloaded, or was not loaded.
+    pub seconds: u64,
+    /// Requests are running, or someone else asked to keep it.
+    pub others: bool,
+    /// The most its owner allows.
+    pub most_minutes: u32,
+}
+
 /// The headers an agent's request keeps on its way to the engine.
 pub const PASSED_ON: [&str; 4] = ["content-type", "accept", "anthropic-version", "anthropic-beta"];
 
@@ -225,6 +249,9 @@ pub struct Status {
     /// What the PC's owner allows.
     #[serde(default)]
     pub limits: Limits,
+    /// How long what is loaded stays when nobody uses it, at most, in seconds.
+    #[serde(default)]
+    pub keep_seconds: u64,
 }
 
 /// The server's answer to a report.
@@ -343,5 +370,6 @@ mod tests {
         ] {
             assert!(!allowed(m, p), "{m} {p}");
         }
+        assert!(control("POST", KEEP) && !allowed("POST", KEEP) && !control("GET", KEEP), "agents cannot unload");
     }
 }

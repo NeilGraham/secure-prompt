@@ -1,5 +1,4 @@
   ◆ Secure Prompt 1.0.0
-
   Computer and model ─────────────────────────────────────────────────────────
   ❯ ▣ PC       ▐● gaming-pc▌
     ✦ Model    ▐qwen4▌
@@ -12,7 +11,8 @@
     ⊕ Internet ▐○ Off▌  ⊕ On
     ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌
 
-    ❝ Chat     ▐+ New▌  Your chats →
+    ❝ Chat     ▐+ New▌
+
   ╭─ ▣ PC ───────────────────────────────────────────────────────────────────╮
   │  Status     ● ready, and nobody is using it  through home                │
   │  Graphics   ━━━━━━────  14 of 24 GB in use   RTX 4090                    │

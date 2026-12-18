@@ -1,24 +1,40 @@
 
   ◆ Secure Prompt 1.0.0  ·  alice
-
   ╭─ Start ────────────────────────────────────────────────────────────────╮ ╭─ ✦ Model ─────────────────────────────╮
   │ Computer and model ─────────────────────────────────────────────────── │ │  Name                                 │
   │   ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   1 of 5  │ │    qwen4                              │
-  │ ❯ ✦ Model    ▐● qwen4▌  × deepseek   small                             │ │  Size                                 │
-  │                                                                        │ │    34 GB, writes 690 tok/s            │
-  │ Work ───────────────────────────────────────────────────────────────── │ │  Memory                               │
-  │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │    ● loaded now and answering a       │
-  │   ▤ Folder    /home/alice/code/website                                 │ │    request; you can use it, too       │
-  │                                                                        │ │  Good at                              │
-  │ What it may do ─────────────────────────────────────────────────────── │ │    Hard problems.                     │
-  │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │                                       │
-  │   ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected                   │ │                                       │
+  │ ❯ ✦ Model    ▐● qwen4▌  × deepseek   small   ⏎ compare →               │ │  On disk                              │
+  │                                                                        │ │    34 GB                              │
+  │ Work ───────────────────────────────────────────────────────────────── │ │  Writes                               │
+  │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │    690 tok/s                          │
+  │   ▤ Folder    /home/alice/code/website                                 │ │  Memory                               │
+  │                                                                        │ │    ● loaded now and answering a       │
+  │ What it may do ─────────────────────────────────────────────────────── │ │    request; you can use it, too       │
+  │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │  Good at                              │
+  │   ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected                   │ │    Hard problems.                     │
   │   ⊕ Internet ▐○ Off▌  ⊕ On                                             │ │                                       │
   │   ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌  │ │                                       │
   │                                                                        │ │                                       │
-  │   ❝ Chat     ▐+ New▌  Your chats →                                     │ │                                       │
+  │   ❝ Chat     ▐+ New▌                                                   │ │                                       │
   │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ ╰───────────────────────────────────────╯
+  │                                                                        │ ╭─ ▣ gaming-pc now ─────────────────────╮
+  │                                                                        │ │  Graphics                             │
+  │                                                                        │ │    ━━━━━━█████████████──────────────  │
+  │                                                                        │ │    14 of 24 GB in use, limit 50%      │
+  │                                                                        │ │  Memory                               │
+  │                                                                        │ │    ━━━━━━━███───────────────┊───────  │
+  │                                                                        │ │    39 of 127 GB in use, limit 80%     │
+  │                                                                        │ │  Loaded                               │
+  │                                                                        │ │    ● qwen4 (1 running)  u unloads     │
   ╰────────────────────────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯
+
   ▶ Claude Code will run on gaming-pc in a sandbox without internet.
 
-  Enter to compare · ↑↓ move · ←→ change · ? more · q quit
+  Enter to compare · ↑↓ move · ←→ change · u unload · ? more · q quit

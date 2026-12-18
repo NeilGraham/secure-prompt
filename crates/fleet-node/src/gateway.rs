@@ -9,7 +9,7 @@ use crate::{
     remote::Eyes,
 };
 use fleet_common::{
-    api::{Bundle, Claims, PASSED_ON, PROOF, SESSION, allowed},
+    api::{Bundle, Claims, KEEP, Keep, Kept, PASSED_ON, PROOF, SESSION, allowed, control},
     http::{
         self, Bytes, Client, Peer, Relay, Request, Response,
         header::{CONTENT_TYPE, HeaderValue, RETRY_AFTER},
@@ -54,7 +54,29 @@ pub struct Live {
     pub busy: Option<&'static str>,
     pub active: usize,
     pub last_request: Instant,
+    /// Until when users asked to keep the model loaded, by user. Never stored.
+    pub keeps: HashMap<String, Instant>,
     turns: HashMap<String, Arc<Semaphore>>,
+}
+
+impl Live {
+    /// Until when the engine stays loaded without requests: the usual time, or longer as asked.
+    pub fn loaded_until(&self, idle_stop_minutes: u64) -> Option<Instant> {
+        let usual = (idle_stop_minutes > 0).then(|| self.last_request + Duration::from_secs(idle_stop_minutes * 60));
+        let asked = self.keeps.values().max().copied();
+        match (usual, asked) {
+            (None, _) => None, // the owner keeps it loaded
+            (Some(u), Some(a)) => Some(u.max(a)),
+            (Some(u), None) => Some(u),
+        }
+    }
+
+    pub fn keep_seconds(&self, idle_stop_minutes: u64) -> u64 {
+        match self.loaded_until(idle_stop_minutes) {
+            None => u64::MAX,
+            Some(until) => until.saturating_duration_since(Instant::now()).as_secs(),
+        }
+    }
 }
 
 /// A refusal, in the form the agents show to the user.
@@ -82,6 +104,7 @@ impl Gateway {
             busy: None,
             active: 0,
             last_request: Instant::now(),
+            keeps: HashMap::new(),
             turns: HashMap::new(),
         };
         Self {
@@ -113,6 +136,28 @@ impl Gateway {
         }
         let asked = serde_json::from_slice::<Asked>(body).map_or(String::new(), |a| a.model);
         models.iter().find(|m| m.name == asked).map(|m| &m.name[..])
+    }
+
+    /// Keeps the model loaded for this user, or unloads it at once (0) unless others need it.
+    pub fn keep(&self, user: &str, minutes: u32) -> Kept {
+        let most_minutes = self.config.most_keep_minutes;
+        let minutes = minutes.min(most_minutes);
+        let mut live = self.live();
+        live.keeps.retain(|_, until| *until > Instant::now());
+        match minutes {
+            0 => drop(live.keeps.remove(user)),
+            _ => drop(live.keeps.insert(user.into(), Instant::now() + Duration::from_secs(minutes as u64 * 60))),
+        }
+        let others = live.active > 0 || live.keeps.keys().any(|u| u != user);
+        if minutes == 0 && !others {
+            self.engine.stop(); // with `live` held, so no request starts in between
+        }
+        let seconds = if self.engine.state() == crate::engine::State::Ready {
+            live.keep_seconds(self.config.idle_stop_minutes)
+        } else {
+            0
+        };
+        Kept { seconds, others, most_minutes }
     }
 
     pub fn live(&self) -> MutexGuard<'_, Live> {
@@ -163,7 +208,7 @@ impl Gateway {
         }
         free(&live)?;
         drop(live);
-        if !allowed(head.method.as_str(), head.uri.path()) {
+        if !allowed(head.method.as_str(), head.uri.path()) && !control(head.method.as_str(), head.uri.path()) {
             return refuse(404, "not available through the gateway");
         }
         Ok(claims)
@@ -178,6 +223,15 @@ impl Gateway {
                 return Err(refusal);
             }
         };
+        if head.uri.path() == KEEP {
+            let Ok(Ok(body)) = timeout(Duration::from_secs(10), http::read(body, 4 << 10)).await else {
+                return refuse(400, "not a request to keep the model");
+            };
+            let Ok(keep) = serde_json::from_slice::<Keep>(&body) else {
+                return refuse(400, "not a request to keep the model");
+            };
+            return Ok(http::json(200, &self.keep(&claims.user, keep.minutes)));
+        }
         // Only as many at a time as the user has places, so nobody can fill the memory.
         let mut turn = Turn::take(&self, &claims.user).await?;
         let Ok(Ok(body)) = timeout(Duration::from_secs(120), http::read(body, MAX_REQUEST)).await else {

@@ -1,5 +1,4 @@
   ◆ Secure Prompt 1.0.0  ·  alice
-
   Computer and model ─────────────────────────────────────────────────────────
     ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   × old-laptop
     ✦ Model    ▐qwen4▌
@@ -11,13 +10,15 @@
     ◇ Settings ▐Separate▌  My own
     ⚑ Approval ▐? Manual▌  ✎ Accept edits   ≡ Plan   ↻ Auto   » Bypass
 
-    ❝ Chat     ▐+ New▌  Your chats →
+    ❝ Chat     ▐+ New▌
+
   ╭─ ◈ Sandbox ──────────────────────────────────────────────────────────────╮
   │  It can reach the internet, and read, change and delete everything that  │
   │  you can.                                                                │
   │                                                                          │
   │                                                                          │
   ╰──────────────────────────────────────────────────────────────────────────╯
+
   ▶ Claude Code will run on gaming-pc without a sandbox.
 
   Enter to start · ↑↓ move · ←→ change · ? more · q quit

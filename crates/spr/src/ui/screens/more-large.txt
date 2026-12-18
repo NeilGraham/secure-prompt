@@ -15,13 +15,16 @@
     4. Change your password
        It opens your encrypted history on this computer
 
-    5. Limit for graphics memory: none
+    5. After a session: ask each time
+       Whether the model stays loaded for your next session. Enter changes it
+
+    6. Limit for graphics memory: none
        Of all a PC has, in use in all. Models above it cannot be started
 
-    6. Limit for RAM: none
+    7. Limit for RAM: none
        Of all a PC has, in use in all. Models above it cannot be started
 
-    7. All keys
+    8. All keys
        And the same things as plain commands
 
   Enter to choose · ↑↓ to move · Esc to go back

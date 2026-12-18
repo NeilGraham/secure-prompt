@@ -1,6 +1,5 @@
 
   ◆ Secure Prompt 1.0.0  ·  alice
-
   ╭─ Start ────────────────────────────────────────────────────────────────╮ ╭─ ❝ Chat ──────────────────────────────╮
   │ Computer and model ─────────────────────────────────────────────────── │ │  You  The login page shows an error … │
   │   ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   1 of 5  │ │  It   The session cookie keeps the o… │
@@ -18,7 +17,24 @@
   │                                                                        │ │                                       │
   │ ❯ ❝ Chat      + New  ▐Repair the login after a password change▌        │ │                                       │
   │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ ╰───────────────────────────────────────╯
+  │                                                                        │ ╭─ ▣ gaming-pc now ─────────────────────╮
+  │                                                                        │ │  Graphics                             │
+  │                                                                        │ │    ━━━━━━━━━━━━━━━━━━━──────────────  │
+  │                                                                        │ │    14 of 24 GB in use                 │
+  │                                                                        │ │  Memory                               │
+  │                                                                        │ │    ━━━━━━━━━━───────────────────────  │
+  │                                                                        │ │    39 of 127 GB in use                │
+  │                                                                        │ │  Loaded                               │
+  │                                                                        │ │    nothing                            │
   ╰────────────────────────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯
+
   ▶ Claude Code will run on gaming-pc in a sandbox without internet.
 
-  Enter to start · ↑↓ move · ←→ new, or your chats · ? more · q quit
+  Enter your chats · ↑↓ move · ←→ new or last · ? more · q quit

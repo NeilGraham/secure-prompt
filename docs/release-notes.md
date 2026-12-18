@@ -5,7 +5,8 @@
 - **Limits:** `spr limit 80`, or `?` in the menu, keeps part of every PC's memory free. The owner of a PC can set a limit there as well, which the PC itself enforces. Models that
   would go over it are grey: they can be looked at and not started.
 - **Edits: Selected** lets you choose which files and folders the agent can change, down to single files in nested folders. The sandbox enforces it. As a command: `--edit` and `--keep`.
-- **A new main menu:** choices in groups with symbols, the chosen ones highlighted, and the explanations beside them in a wide window.
+- **A new main menu:** choices in groups with symbols, the chosen ones highlighted. It uses the whole window: a tall one shows every fact on a line of its own and what the PC has in use, with what the chosen model would add; a wide one has the explanations beside the choices. Rows that open a list say so, and Enter opens it, also the list of chats.
+- **After a session** spr asks whether to keep the model loaded for the next one, and how long, or to unload it now. `spr keep` sets it once for all. `u` in the menu, or `spr unload PC`, unloads what nobody uses.
 - When no model was chosen yet, the menu proposes the first one that fits.
 
 **Update everything together:** the server, the model PCs and every computer with `spr`. With an older server or model PC, the menu does not know what is loaded.

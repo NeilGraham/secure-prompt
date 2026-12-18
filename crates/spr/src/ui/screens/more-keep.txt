@@ -1,29 +1,21 @@
-
   ◆ Secure Prompt 1.0.0  ·  alice
 
   What else?
 
     1. Servers and computers
        Use an invite, or add another computer of yours
-
     2. Check the sandbox
        Try the known ways out of it, and repair what is missing
-
     3. Update the tools
        Look for newer versions of Claude Code, opencode, Codex and pi
-
     4. Change your password
        It opens your encrypted history on this computer
-
-  ❯ 5. Keep the model loaded: 15 minutes
-       After you stop, on PCs over SSH. Enter changes it
-
+  ❯ 5. After a session: keep it 15 minutes
+       Whether the model stays loaded for your next session. Enter changes it
     6. Limit for graphics memory: none
        Of all a PC has, in use in all. Models above it cannot be started
-
     7. Limit for RAM: none
        Of all a PC has, in use in all. Models above it cannot be started
-
     8. All keys
        And the same things as plain commands
 

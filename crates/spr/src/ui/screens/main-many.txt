@@ -1,5 +1,4 @@
   ◆ Secure Prompt 1.0.0  ·  alice
-
   Computer and model ─────────────────────────────────────────────────────────
   ❯ ▣ PC       ▐○ pc-17▌  ○ pc-18   ○ pc-19   ○ pc-20   ○ pc-21   18 of 30
     ✦ Model    ▐qwen4▌
@@ -12,7 +11,8 @@
     ⊕ Internet ▐○ Off▌  ⊕ On
     ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌
 
-    ❝ Chat     ▐+ New▌  Your chats →
+    ❝ Chat     ▐+ New▌
+
   ╭─ ▣ PC ───────────────────────────────────────────────────────────────────╮
   │  Status     ○ on (model not loaded), and nobody is using it  through ho… │
   │  Graphics   ━━━━━━━───  17 of 24 GB in use   RTX 4090                    │

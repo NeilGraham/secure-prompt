@@ -175,13 +175,34 @@ pub async fn run(o: Options, ssh: Ssh, account: Option<Arc<Account>>) -> Result<
     let proxy = Arc::new(proxy);
     let model = Model { url: String::new(), key: proxy.key.clone(), name, context };
     eprintln!("Using {} on {}, {}K context.", model.name, proxy.pc, context / 1024);
+    let used = model.name.clone();
     let result = match (&account, o.mode) {
         (Some(a), Mode::Sandbox { .. }) => run_secure(&o, a, proxy.clone(), model, &program).await,
         (None, Mode::Sandbox { .. }) => bail!("the sandbox needs the encrypted history"),
         (_, Mode::Open { my_settings }) => run_open(&o, my_settings, proxy.clone(), model, &program).await,
     };
+    afterwards(&pc, &ssh, o.tool, &used).await; // before the way there is closed
     proxy.close().await;
     result
+}
+
+/// Whether the model stays loaded after the session, as asked or as set.
+async fn afterwards(pc: &pcs::Pc, ssh: &Ssh, tool: Tool, model: &str) {
+    let mut minutes = config::keep_minutes();
+    if config::ask_after()
+        && term::interactive()
+        && let Some(chosen) = term::ask_keep(tool.title(), model, &pc.name, minutes)
+    {
+        if chosen > 0 && chosen != minutes {
+            config::remember(&config::Last { keep_minutes: Some(chosen), ..config::last() });
+        }
+        minutes = chosen;
+    }
+    match tokio::time::timeout(Duration::from_secs(20), pcs::keep(pc, ssh, minutes)).await {
+        Ok(Ok(kept)) => eprintln!("{}", pcs::kept_words(&pc.name, model, minutes, &kept)),
+        Ok(Err(e)) => eprintln!("{} could not be told what to do with the model: {e:#}", pc.name),
+        Err(_) => eprintln!("{} did not answer; the model unloads when its time is up.", pc.name),
+    }
 }
 
 fn approval(o: &Options) -> Approval {

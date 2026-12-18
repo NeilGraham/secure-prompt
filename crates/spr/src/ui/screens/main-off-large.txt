@@ -1,6 +1,5 @@
 
   ◆ Secure Prompt 1.0.0  ·  alice
-
   ╭─ Start ────────────────────────────────────────────────────────────────╮ ╭─ ▣ PC ────────────────────────────────╮
   │ Computer and model ─────────────────────────────────────────────────── │ │  Status                               │
   │ ❯ ▣ PC        ○ office-pc   ■ studio  ▐· attic▌  × old-laptop   4 of 5 │ │    · off; it will be woken when you   │
@@ -15,10 +14,27 @@
   │   ⊕ Internet ▐○ Off▌  ⊕ On                                             │ │                                       │
   │   ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌  │ │                                       │
   │                                                                        │ │                                       │
-  │   ❝ Chat     ▐+ New▌  Your chats →                                     │ │                                       │
+  │   ❝ Chat     ▐+ New▌                                                   │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ │                                       │
   ╰────────────────────────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯
+
   ▶ attic wakes up, then Claude Code starts in a sandbox without internet.
 
   Enter to start · ↑↓ move · ←→ change · ? more · q quit

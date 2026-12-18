@@ -1,25 +1,40 @@
 
   ◆ Secure Prompt 1.0.0  ·  alice
-
   ╭─ Start ────────────────────────────────────────────────────────────────╮ ╭─ ◧ Quant ─────────────────────────────╮
   │ Computer and model ─────────────────────────────────────────────────── │ │  Name                                 │
-  │   ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   1 of 5  │ │    Qwen4 35B A3B  by Alibaba          │
-  │   ✦ Model    ▐qwen4▌                                                   │ │  Size                                 │
-  │ ❯ ◧ Quant     Q3_XXS  ▐Q4_XS▌                                          │ │    35B, Q4_XS, 21 GB, 128K context    │
-  │   ≋ Context   64K   96K  ▐128K▌                                        │ │  Memory                               │
-  │                                                                        │ │    not known yet                      │
-  │ Work ───────────────────────────────────────────────────────────────── │ │  Good at                              │
-  │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │    Quick all-round coding; small      │
-  │   ▤ Folder    /home/alice/code/website                                 │ │    edits, questions, scripts.         │
+  │   ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   1 of 5  │ │    Qwen4 35B A3B                      │
+  │   ✦ Model    ▐qwen4▌                                                   │ │  Made by                              │
+  │ ❯ ◧ Quant     Q3_XXS  ▐Q4_XS▌                                          │ │    Alibaba                            │
+  │   ≋ Context   64K   96K  ▐128K▌                                        │ │  Parameters                           │
+  │                                                                        │ │    35B                                │
+  │ Work ───────────────────────────────────────────────────────────────── │ │  Quantized                            │
+  │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │    Q4_XS                              │
+  │   ▤ Folder    /home/alice/code/website                                 │ │  On disk                              │
+  │                                                                        │ │    21 GB                              │
+  │ What it may do ─────────────────────────────────────────────────────── │ │  Memory                               │
+  │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │    not known yet                      │
+  │   ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected                   │ │  Good at                              │
+  │   ⊕ Internet ▐○ Off▌  ⊕ On                                             │ │    Quick all-round coding; small      │
+  │   ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌  │ │    edits, questions, scripts.         │
   │                                                                        │ │                                       │
-  │ What it may do ─────────────────────────────────────────────────────── │ │                                       │
-  │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │                                       │
-  │   ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected                   │ │                                       │
-  │   ⊕ Internet ▐○ Off▌  ⊕ On                                             │ │                                       │
-  │   ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌  │ │                                       │
+  │   ❝ Chat     ▐+ New▌                                                   │ │                                       │
   │                                                                        │ │                                       │
-  │   ❝ Chat     ▐+ New▌  Your chats →                                     │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ ╰───────────────────────────────────────╯
+  │                                                                        │ ╭─ ▣ gaming-pc now ─────────────────────╮
+  │                                                                        │ │  Graphics                             │
+  │                                                                        │ │    ━━━━━━━━━━━━━━━━━━━──────────────  │
+  │                                                                        │ │    14 of 24 GB in use                 │
+  │                                                                        │ │  Memory                               │
+  │                                                                        │ │    ━━━━━━━━━━───────────────────────  │
+  │                                                                        │ │    39 of 127 GB in use                │
+  │                                                                        │ │  Loaded                               │
+  │                                                                        │ │    nothing                            │
   ╰────────────────────────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯
+
   ▶ Claude Code will run on gaming-pc in a sandbox without internet.
 
   Enter to start · ↑↓ move · ←→ change · ? more · q quit

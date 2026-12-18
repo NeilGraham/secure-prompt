@@ -46,6 +46,10 @@ async fn report(gateway: &Gateway, server: &Client) -> Result<()> {
         loaded: look.loaded,
         together: engine.max_loaded_models,
         limits: gateway.config.limits,
+        keep_seconds: match gateway.engine.state() {
+            crate::engine::State::Ready => gateway.live().keep_seconds(gateway.config.idle_stop_minutes),
+            _ => 0,
+        },
     };
     let body = serde_json::to_vec(&Report { node: gateway.bundle.node.clone(), status })?;
     let url: hyper::Uri = format!("{}/v1/report", gateway.bundle.server).parse()?;

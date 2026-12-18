@@ -1,24 +1,40 @@
 
   ◆ Secure Prompt 1.0.0  ·  alice
-
   ╭─ Start ────────────────────────────────────────────────────────────────╮ ╭─ ✦ Model ─────────────────────────────╮
   │ Computer and model ─────────────────────────────────────────────────── │ │  Name                                 │
   │   ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   1 of 5  │ │    deepseek                           │
-  │ ❯ ✦ Model     qwen4  ▐deepseek▌  new                                   │ │  Size                                 │
-  │                                                                        │ │    260 GB, writes 27 tok/s            │
-  │ Work ───────────────────────────────────────────────────────────────── │ │  Memory                               │
-  │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │    not known yet                      │
-  │   ▤ Folder    /home/alice/code/website                                 │ │                                       │
-  │                                                                        │ │                                       │
+  │ ❯ ✦ Model     qwen4  ▐deepseek▌  new   ⏎ compare →                     │ │  On disk                              │
+  │                                                                        │ │    260 GB                             │
+  │ Work ───────────────────────────────────────────────────────────────── │ │  Writes                               │
+  │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │    27 tok/s                           │
+  │   ▤ Folder    /home/alice/code/website                                 │ │  Memory                               │
+  │                                                                        │ │    not known yet                      │
   │ What it may do ─────────────────────────────────────────────────────── │ │                                       │
   │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │                                       │
   │   ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected                   │ │                                       │
   │   ⊕ Internet ▐○ Off▌  ⊕ On                                             │ │                                       │
   │   ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌  │ │                                       │
   │                                                                        │ │                                       │
-  │   ❝ Chat     ▐+ New▌  Your chats →                                     │ │                                       │
+  │   ❝ Chat     ▐+ New▌                                                   │ │                                       │
   │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ ╰───────────────────────────────────────╯
+  │                                                                        │ ╭─ ▣ gaming-pc now ─────────────────────╮
+  │                                                                        │ │  Graphics                             │
+  │                                                                        │ │    ━━━━━━━━━━━━━━━━━━━──────────────  │
+  │                                                                        │ │    14 of 24 GB in use                 │
+  │                                                                        │ │  Memory                               │
+  │                                                                        │ │    ━━━━━━━━━━───────────────────────  │
+  │                                                                        │ │    39 of 127 GB in use                │
+  │                                                                        │ │  Loaded                               │
+  │                                                                        │ │    nothing                            │
   ╰────────────────────────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯
+
   ▶ Claude Code will run on gaming-pc in a sandbox without internet.
 
   Enter to compare · ↑↓ move · ←→ change · ? more · q quit

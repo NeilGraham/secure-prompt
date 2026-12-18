@@ -46,6 +46,75 @@ pub fn key(event: Event) -> Option<KeyCode> {
     }
 }
 
+/// How long to keep the model, as asked after a session: one of these, or 0 to unload it.
+pub const KEEP_TIMES: [u32; 9] = [1, 5, 15, 30, 60, 120, 240, 480, 720];
+
+/// Asks whether to keep the model loaded, and how long. Ctrl-C does not end this: what the
+/// agent wrote is still being stored. Without an answer, the proposed time is taken after a minute.
+pub fn ask_keep(tool: &str, model: &str, pc: &str, minutes: u32) -> Option<u32> {
+    use crossterm::{
+        cursor, execute,
+        style::Print,
+        terminal::{Clear, ClearType},
+    };
+    use std::time::{Duration, Instant};
+    let raw = RawMode::on().ok()?;
+    let mut at = KEEP_TIMES.iter().position(|t| *t >= minutes.max(1)).unwrap_or(KEEP_TIMES.len() - 1);
+    let mut keep = minutes > 0;
+    let (start, wait) = (Instant::now(), Duration::from_secs(60));
+    let mut warned = false;
+    let mut out = stderr();
+    let show = |m: u32| if m < 60 { format!("{m} minutes") } else { format!("{} hours", m as f32 / 60.0) };
+    let mut drawn = 0;
+    let answer = loop {
+        let left = wait.saturating_sub(start.elapsed()).as_secs();
+        let (pointer_keep, pointer_unload) = if keep { ("❯", " ") } else { (" ", "❯") };
+        let later = if keep { format!("keep it {}", show(KEEP_TIMES[at])) } else { "unload it".into() };
+        let lines = [
+            format!("\x1b[1m{tool} has ended.\x1b[0m What about {model} on {pc}?"),
+            format!(
+                "  \x1b[36m{pointer_keep}\x1b[0m Keep it loaded for the next session   \x1b[36m←\x1b[0m {} \x1b[36m→\x1b[0m",
+                show(KEEP_TIMES[at])
+            ),
+            format!("  \x1b[36m{pointer_unload}\x1b[0m Unload it now, so the PC has its memory back"),
+            format!(
+                "  \x1b[2mEnter to confirm · ↑↓ choose · ←→ how long · {}\x1b[0m",
+                if warned {
+                    "Ctrl+C does not stop this; your chat is being stored".into()
+                } else {
+                    format!("in {left} s: {later}")
+                }
+            ),
+        ];
+        let _ = execute!(out, cursor::MoveUp(drawn), cursor::MoveToColumn(0));
+        for line in &lines {
+            let _ = execute!(out, Clear(ClearType::CurrentLine), Print(line), Print("\r\n"));
+        }
+        drawn = lines.len() as u16;
+        if left == 0 {
+            break if keep { KEEP_TIMES[at] } else { 0 };
+        }
+        if !event::poll(Duration::from_millis(500)).unwrap_or(false) {
+            continue;
+        }
+        let Ok(Event::Key(KeyEvent { code, modifiers, kind, .. })) = event::read() else { continue };
+        if kind == KeyEventKind::Release {
+            continue;
+        }
+        match code {
+            KeyCode::Char('c' | 'd') if modifiers.contains(KeyModifiers::CONTROL) => warned = true,
+            KeyCode::Up | KeyCode::Down | KeyCode::Tab | KeyCode::Char('j' | 'k') => keep = !keep,
+            KeyCode::Right | KeyCode::Char('l' | '+') => (keep, at) = (true, (at + 1).min(KEEP_TIMES.len() - 1)),
+            KeyCode::Left | KeyCode::Char('h' | '-') if keep => at = at.saturating_sub(1),
+            KeyCode::Char('u') => keep = false,
+            KeyCode::Enter => break if keep { KEEP_TIMES[at] } else { 0 },
+            _ => {}
+        }
+    };
+    drop(raw);
+    Some(answer)
+}
+
 fn line() -> String {
     let mut s = String::new();
     if stdin().lock().read_line(&mut s).unwrap_or(0) == 0 {

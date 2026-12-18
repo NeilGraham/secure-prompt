@@ -1,5 +1,4 @@
   ◆ Secure Prompt 1.0.0  ·  alice
-
   Computer and model ─────────────────────────────────────────────────────────
   ❯ ▣ PC        None yet
   Work ───────────────────────────────────────────────────────────────────────
@@ -11,13 +10,15 @@
     ⊕ Internet ▐○ Off▌  ⊕ On
     ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌
 
-    ❝ Chat     ▐+ New▌  Your chats →
+    ❝ Chat     ▐+ New▌
+
   ╭─ ▣ PC ───────────────────────────────────────────────────────────────────╮
   │  The server cannot be reached. Is your network connected, for example    │
   │  Tailscale? Trying again.                                                │
   │                                                                          │
   │                                                                          │
   ╰──────────────────────────────────────────────────────────────────────────╯
+
 
 
   Enter to start · ↑↓ move · ←→ change · ? more · q quit

@@ -1,5 +1,4 @@
   ◆ Secure Prompt 1.0.0  ·  alice
-
   Computer and model ─────────────────────────────────────────────────────────
     ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   × old-laptop
     ✦ Model    ▐qwen4▌
@@ -12,7 +11,8 @@
     ⊕ Internet  ○ Off  ▐⊕ On▌
     ⚑ Approval  ? Manual   ↻ Auto  ▐» Bypass▌
 
-    ❝ Chat     ▐+ New▌  Your chats →
+    ❝ Chat     ▐+ New▌
+
   ╭─ ◈ Sandbox ──────────────────────────────────────────────────────────────╮
   │  Protects this computer from mistakes: it gets only what the next rows   │
   │  allow.                                                                  │

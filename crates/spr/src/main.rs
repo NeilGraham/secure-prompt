@@ -44,10 +44,12 @@ Start
 Your PCs
   spr status                    your PCs and what they are doing
   spr wake NAME                 turn a PC on
+  spr unload NAME               unload its models, unless someone else uses them or wants them kept
   spr bench NAME [--contexts] [--model NAME]
                                 measure how fast its models write; with --contexts also how
                                 they do with longer contexts (takes a while)
-  spr keep [MINUTES]            how long a PC over SSH keeps the model loaded after you stop
+  spr keep [MINUTES|ask]        how long the model stays loaded after a session (0: unload it at
+                                once); ask: ask each time, proposing the last time chosen
   spr limit [PERCENT|off] [--vram PERCENT|off] [--ram PERCENT|off]
                                 how much of a PC's memory may be in use, such as 80; models
                                 that would take more cannot be started
@@ -181,20 +183,42 @@ async fn main_async(args: Vec<String>) -> Result<i32> {
             let pc = pcs::choose(Some(&name), &servers, &direct, &Ssh::default()).await?;
             bench::run(pc, model, contexts).await?;
         }
+        "unload" => {
+            let name: String = args.free_from_str().unwrap_or_else(|_| usage());
+            finish(args)?;
+            let (servers, direct) = reachable()?;
+            let (pcs, _) = pcs::list(&servers, &direct, &Ssh::default()).await;
+            let pc =
+                pcs.iter().find(|p| p.name == name).with_context(|| format!("there is no PC called {name} for you"))?;
+            let names = pc.loaded.iter().map(|l| l.name.clone()).collect::<Vec<_>>().join(", ");
+            let kept = pcs::keep(pc, &Ssh::default(), 0).await?;
+            let names = if names.is_empty() { "The model".to_string() } else { names };
+            println!("{}", pcs::kept_words(&pc.name, &names, 0, &kept));
+        }
         "wake" => {
             let name: String = args.free_from_str().unwrap_or_else(|_| usage());
             finish(args)?;
             wake(&name).await?;
         }
         "keep" => {
-            let minutes: Option<u32> = args.opt_free_from_str()?;
+            let what: Option<String> = args.opt_free_from_str()?;
             finish(args)?;
-            if let Some(minutes) = minutes {
-                ensure!(minutes <= config::MOST_KEEP_MINUTES, "at most {} minutes", config::MOST_KEEP_MINUTES);
-                config::remember(&config::Last { keep_minutes: Some(minutes), ..config::last() });
+            match what.as_deref() {
+                None => {}
+                Some("ask") => config::remember(&config::Last { ask_after: Some(true), ..config::last() }),
+                Some(n) => {
+                    let minutes: u32 = n.parse().with_context(|| format!("not a number of minutes, or ask: {n}"))?;
+                    ensure!(minutes <= config::MOST_KEEP_MINUTES, "at most {} minutes", config::MOST_KEEP_MINUTES);
+                    let last = config::last();
+                    config::remember(&config::Last { keep_minutes: Some(minutes), ask_after: Some(false), ..last });
+                }
             }
-            println!("PCs over SSH keep the model loaded for {} minutes after you stop.", config::keep_minutes());
-            println!("Other PCs decide that themselves (idle_stop_minutes).");
+            let minutes = match config::keep_minutes() {
+                0 => "it is unloaded at once".to_string(),
+                m => format!("it stays loaded {m} minutes"),
+            };
+            let ask = if config::ask_after() { "You are asked each time; proposed: " } else { "" };
+            println!("After a session: {ask}{minutes}. The PC's owner can allow less.");
         }
         "limit" => {
             let (vram, ram) = (args.opt_value_from_fn("--vram", percent)?, args.opt_value_from_fn("--ram", percent)?);

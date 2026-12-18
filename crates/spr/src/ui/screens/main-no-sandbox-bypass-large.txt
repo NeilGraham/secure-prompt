@@ -14,7 +14,7 @@
   │   ◇ Settings ▐Separate▌  My own                                        │ │                                       │
   │ ❯ ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌  │ │                                       │
   │                                                                        │ │                                       │
-  │   ❝ Chat     ▐+ New▌                                                   │ │                                       │
+  │   ❝ Chat     ▐+ New▌  → Resume                                         │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ │                                       │

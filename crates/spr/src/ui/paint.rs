@@ -69,8 +69,6 @@ pub struct Symbols {
     /// What the chosen model would add, and the limit.
     pub bar_adds: &'static str,
     pub limit: &'static str,
-    /// The key that opens a list.
-    pub enter: &'static str,
     pub bar_rest: &'static str,
     pub mask: &'static str,
     /// From nothing to all, for small charts.
@@ -115,7 +113,6 @@ const UNICODE: Symbols = Symbols {
     bar_model: "█",
     bar_adds: "▓",
     limit: "┊",
-    enter: "⏎",
     bar_rest: "─",
     mask: "•",
     levels: &["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"],
@@ -152,7 +149,6 @@ const ASCII: Symbols = Symbols {
     bar_model: "#",
     bar_adds: "+",
     limit: "|",
-    enter: "Enter:",
     bar_rest: "-",
     mask: "*",
     levels: &["_", ".", "-", "=", "#"],

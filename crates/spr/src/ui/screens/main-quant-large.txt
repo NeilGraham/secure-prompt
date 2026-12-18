@@ -17,7 +17,7 @@
   │   ⊕ Internet ▐○ Off▌  ⊕ On                                             │ │    Quick all-round coding; small      │
   │   ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌  │ │    edits, questions, scripts.         │
   │                                                                        │ │                                       │
-  │   ❝ Chat     ▐+ New▌                                                   │ │                                       │
+  │   ❝ Chat     ▐+ New▌  → Resume                                         │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ │                                       │

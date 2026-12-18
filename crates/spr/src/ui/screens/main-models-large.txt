@@ -3,7 +3,7 @@
   ╭─ Start ────────────────────────────────────────────────────────────────╮ ╭─ ✦ Model ─────────────────────────────╮
   │ Computer and model ─────────────────────────────────────────────────── │ │  Name                                 │
   │   ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   1 of 5  │ │    deepseek                           │
-  │ ❯ ✦ Model     qwen4  ▐deepseek▌  new   ⏎ compare →                     │ │  On disk                              │
+  │ ❯ ✦ Model     qwen4  ▐deepseek▌  new     Enter  to compare             │ │  On disk                              │
   │                                                                        │ │    260 GB                             │
   │ Work ───────────────────────────────────────────────────────────────── │ │  Writes                               │
   │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │    27 tok/s                           │
@@ -15,7 +15,7 @@
   │   ⊕ Internet ▐○ Off▌  ⊕ On                                             │ │                                       │
   │   ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌  │ │                                       │
   │                                                                        │ │                                       │
-  │   ❝ Chat     ▐+ New▌                                                   │ │                                       │
+  │   ❝ Chat     ▐+ New▌  → Resume                                         │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ │                                       │

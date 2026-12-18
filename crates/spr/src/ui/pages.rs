@@ -391,7 +391,8 @@ fn main(p: &mut Sheet, app: &App) {
     }
     let mut keys = vec![("Enter", "to start"), (p.s.up_down, "move"), (p.s.left_right, "change")];
     match app.row {
-        Row::Chat => keys = vec![("Enter", "your chats"), (p.s.up_down, "move"), (p.s.left_right, "new or last")],
+        Row::Chat if !matches!(app.chat(), Picked::New) => keys[0] = ("Enter", "to choose a chat"),
+        Row::Chat => keys[2] = (p.s.left_right, "new or resume"),
         Row::Folder => keys = vec![("Enter", "to change it"), (p.s.up_down, "move")],
         Row::Model => keys[0] = ("Enter", "to compare"),
         Row::Edits if app.edits == Edits::Selected => keys[0] = ("Enter", "to choose what"),
@@ -433,33 +434,29 @@ fn choices(p: &Sheet, app: &App, columns: usize, room: usize) -> Vec<Line> {
             (if here { Bold } else { Dim }, format!("{:<9}", label(row))),
         ];
         let used: usize = line.iter().map(|(_, t)| width(t)).sum();
-        let hint = hint(p, app, row);
-        let length = |l: &Line| l.iter().map(|(_, t)| width(t)).sum::<usize>();
         let values = values(p, app, row, columns - used);
-        let fits = hint.as_ref().is_some_and(|h| used + length(&values) + length(h) <= columns);
+        let length = |l: &Line| l.iter().map(|(_, t)| width(t)).sum::<usize>();
+        let hint = hint(app, row).filter(|h| used + length(&values) + length(h) <= columns);
         line.extend(values);
-        line.extend(hint.filter(|_| fits).into_iter().flatten());
+        line.extend(hint.into_iter().flatten());
         lines.push(line);
     }
     lines
 }
 
-/// Where Enter opens a list: said in the row, where it is pointed at.
-fn hint(p: &Sheet, app: &App, row: Row) -> Option<Line> {
-    let here = row == app.row;
-    let text = match row {
-        Row::Model if here && app.families().len() > 1 => "compare",
-        Row::Folder if here => "change",
-        Row::Edits if app.edits == Edits::Selected => {
-            if !here {
-                return Some(vec![(Dim, format!("  {}", fit(&app.selected().words(2), 30, p.s.more)))]);
-            }
-            "choose what it can change"
-        }
-        Row::Chat if here => "all your chats",
+/// Where Enter opens something, the row that is pointed at says so, with the key spelled out.
+fn hint(app: &App, row: Row) -> Option<Line> {
+    if row != app.row {
+        return None;
+    }
+    let what = match row {
+        Row::Model if app.families().len() > 1 => "to compare",
+        Row::Folder => "to change it",
+        Row::Edits if app.edits == Edits::Selected => "to choose",
+        Row::Chat if !matches!(app.chat(), Picked::New) => "to choose a chat",
         _ => return None,
     };
-    Some(vec![(Plain, "  ".into()), (Pill, format!("{} {text} {}", p.s.enter, p.s.onward))])
+    Some(vec![(Plain, "   ".into()), (PillQuiet, " Enter ".into()), (Dim, format!(" {what}"))])
 }
 
 fn icon(s: &Symbols, row: Row) -> &'static str {
@@ -767,9 +764,12 @@ fn values(p: &Sheet, app: &App, row: Row, room: usize) -> Line {
         Row::Chat => {
             let new = || choice(s.new, "New");
             match app.chat() {
-                Picked::New => show(&[new()], 0),
-                Picked::Last => show(&[new(), choice("", "The last one here")], 1),
-                Picked::One(found) => show(&[new(), choice("", fit(&found.title, room - 12, s.more))], 1),
+                Picked::New => show(&[new(), choice(s.onward, "Resume")], 0),
+                Picked::Last => show(&[new(), choice(s.onward, "Resume")], 1),
+                Picked::One(found) => {
+                    let title = format!("Resume: {}", fit(&found.title, room.saturating_sub(18), s.more));
+                    show(&[new(), choice(s.onward, title)], 1)
+                }
             }
         }
         Row::Sandbox => {
@@ -826,7 +826,10 @@ fn about(p: &mut Sheet, app: &App) {
                 }
                 return;
             }
-            (Picked::Last, _) => (Plain, "Goes on with the last chat in this folder. Press right to see all of them."),
+            (Picked::Last, _) => (
+                Plain,
+                "Goes on with a chat. Enter shows all of them to choose from; without that, it is the last one in this folder.",
+            ),
             (_, false) => (Plain, "Starts a new chat. Chats are kept on this computer only, encrypted."),
             (_, true) => (Plain, "Starts a new chat. Without the sandbox, chats are kept unencrypted."),
         },

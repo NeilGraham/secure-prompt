@@ -11,7 +11,7 @@
     ⊕ Internet  ○ Off  ▐⊕ On▌
     ⚑ Approval  ? Manual   ↻ Auto  ▐» Bypass▌
 
-    ❝ Chat     ▐+ New▌
+    ❝ Chat     ▐+ New▌  → Resume
 
   ╭─ ◈ Sandbox ──────────────────────────────────────────────────────────────╮
   │  Protects this computer from mistakes: it gets only what the next rows   │

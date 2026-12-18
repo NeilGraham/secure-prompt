@@ -757,7 +757,10 @@ impl App {
             }
             KeyCode::Char('e') => self.turn(Row::Edits),
             KeyCode::Char('u') if self.chosen().is_some_and(|pc| !pc.loaded.is_empty()) => return Some(Do::Unload),
-            KeyCode::Enter if self.row == Row::Chat => return Some(Do::ReadChats),
+            // New starts, as Enter does everywhere; Resume opens the list to choose from.
+            KeyCode::Enter if self.row == Row::Chat && !matches!(self.chat(), Picked::New) => {
+                return Some(Do::ReadChats);
+            }
             KeyCode::Enter if self.row == Row::Edits && self.edits == Edits::Selected => {
                 self.open_paths(String::new(), None)
             }
@@ -787,7 +790,6 @@ impl App {
                     KeyCode::Up | KeyCode::Char('k') | KeyCode::BackTab => {
                         self.row = rows[(at + rows.len() - 1) % rows.len()]
                     }
-                    KeyCode::Right | KeyCode::Char('l' | ' ') if self.row == Row::Chat => return Some(Do::ReadChats),
                     KeyCode::Right | KeyCode::Char('l' | ' ') => self.change(self.row, false),
                     KeyCode::Left | KeyCode::Char('h') => self.change(self.row, true),
                     _ => {}
@@ -943,7 +945,11 @@ impl App {
             Row::Internet => self.internet = !self.internet,
             Row::Settings => self.my_settings = !self.my_settings,
             Row::Approval => self.turn_approval(back),
-            Row::Chat => self.chat = Picked::New, // to the right are the others, which are read first
+            // New, or Resume: the last chat here until one is chosen from the list.
+            Row::Chat => match self.chat() {
+                Picked::New => self.chat = Picked::Last,
+                _ => self.chat = Picked::New,
+            },
             Row::Folder => {
                 let typed = Field(with_end(&self.folder));
                 self.page = Page::Folder { found: folders(&typed.0), typed, at: 0 };

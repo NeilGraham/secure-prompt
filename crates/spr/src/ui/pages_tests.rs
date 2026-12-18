@@ -282,7 +282,10 @@ fn chats() -> Vec<Found> {
 #[test]
 fn looking_through_the_chats() {
     let mut a = app(Page::Main);
-    assert_eq!(press(&mut a, &[KeyCode::Up, KeyCode::Right]), Some(Do::ReadChats));
+    assert_eq!(press(&mut a, &[KeyCode::Up, KeyCode::Enter]), Some(Do::Start), "New starts");
+    assert_eq!(press(&mut a, &[KeyCode::Right]), None, "Resume");
+    assert_eq!(a.options().chat, Chat::Last, "the last one, until one is chosen");
+    assert_eq!(press(&mut a, &[KeyCode::Enter]), Some(Do::ReadChats));
     assert_eq!(a.row, Row::Chat);
     (a.chats, a.now) = (chats(), 1_000_000);
     let list = || Page::Chats { typed: Field::default(), at: 0, here: false, preview: false };
@@ -707,8 +710,10 @@ fn how_long_the_model_stays() {
     assert_eq!(a.key(KeyCode::Char('u')), Some(Do::Unload));
     assert!(text(&a, 80, 24).contains("u unload"));
     // The list of chats opens with Enter, as the other lists do.
-    a.row = Row::Chat;
+    (a.row, a.chat) = (Row::Chat, Picked::Last);
     assert_eq!(a.key(KeyCode::Enter), Some(Do::ReadChats));
+    press(&mut a, &[KeyCode::Esc, KeyCode::Left]);
+    assert_eq!(a.options().chat, Chat::New);
 }
 
 #[test]

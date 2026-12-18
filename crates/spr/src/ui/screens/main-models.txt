@@ -1,7 +1,7 @@
   ◆ Secure Prompt 1.0.0  ·  alice
   Computer and model ─────────────────────────────────────────────────────────
     ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   × old-laptop
-  ❯ ✦ Model     qwen4  ▐deepseek▌  new   ⏎ compare →
+  ❯ ✦ Model     qwen4  ▐deepseek▌  new     Enter  to compare
   Work ───────────────────────────────────────────────────────────────────────
     ❖ Tool     ▐Claude Code▌  opencode   Codex   pi
     ▤ Folder    /home/alice/code/website
@@ -11,7 +11,7 @@
     ⊕ Internet ▐○ Off▌  ⊕ On
     ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌
 
-    ❝ Chat     ▐+ New▌
+    ❝ Chat     ▐+ New▌  → Resume
 
   ╭─ ✦ Model ────────────────────────────────────────────────────────────────╮
   │  Name       deepseek                                                     │

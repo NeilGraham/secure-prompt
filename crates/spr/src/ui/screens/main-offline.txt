@@ -10,7 +10,7 @@
     ⊕ Internet ▐○ Off▌  ⊕ On
     ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌
 
-    ❝ Chat     ▐+ New▌
+    ❝ Chat     ▐+ New▌  → Resume
 
   ╭─ ▣ PC ───────────────────────────────────────────────────────────────────╮
   │  The server cannot be reached. Is your network connected, for example    │

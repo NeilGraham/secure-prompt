@@ -11,7 +11,7 @@
     ⊕ Internet ▐○ Off▌  ⊕ On
   ❯ ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan  ▐↻ Auto▌  » Bypass
 
-    ❝ Chat     ▐+ New▌
+    ❝ Chat     ▐+ New▌  → Resume
 
   ╭─ ⚑ Approval ─────────────────────────────────────────────────────────────╮
   │  It works by itself. The model checks each risky step first.             │

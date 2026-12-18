@@ -15,7 +15,7 @@
   │   ⊕ Internet  ○ Off  ▐⊕ On▌                                            │ │                                       │
   │   ⚑ Approval  ? Manual   ↻ Auto  ▐» Bypass▌                            │ │                                       │
   │                                                                        │ │                                       │
-  │   ❝ Chat     ▐+ New▌                                                   │ │                                       │
+  │   ❝ Chat     ▐+ New▌  → Resume                                         │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ │                                       │

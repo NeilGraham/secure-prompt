@@ -3,7 +3,7 @@
 Basalt's engine.log gets a line per request (time, token counts). The fleet keeps
 no record of users' requests, so from READY on nothing more is written; each load of a
 model is still logged. Run with the install folder as the argument, again after every
-Basalt upgrade; it is idempotent. Knows Basalt 0.7.3 and 0.8.0.
+Basalt upgrade; it is idempotent. Knows Basalt 0.7.3, 0.8.0 and 0.10.0.
 """
 import pathlib
 import sys
@@ -28,11 +28,20 @@ if new_layout:
     edits += [
         (process, "from serve.engine.process_lines import (",
          "from serve.engine import process_lines\nfrom serve.engine.process_lines import ("),
-        (process, "        self.unloaded = False            # `ended` stays True until READY\n",
-         f"        self.unloaded = False\n        {flag}[0] = False\n"),
-        (process, "        self.ended = False                              # READY: alive from here\n",
-         f"        self.ended = False\n        {flag}[0] = True\n"),
     ]
+    if "        self.unloaded = lazy\n" in process.read_text(encoding="utf-8"):  # since 0.10.0
+        edits += [
+            (process, "        self.unloaded = lazy\n", f"        self.unloaded = lazy\n        {flag}[0] = False\n"),
+            (process, "            self.ended = False\n            self.pump = ",
+             f"            self.ended = False\n            {flag}[0] = True\n            self.pump = "),
+        ]
+    else:
+        edits += [
+            (process, "        self.unloaded = False            # `ended` stays True until READY\n",
+             f"        self.unloaded = False\n        {flag}[0] = False\n"),
+            (process, "        self.ended = False                              # READY: alive from here\n",
+             f"        self.ended = False\n        {flag}[0] = True\n"),
+        ]
 else:
     edits.append((process, '                if line.startswith("READY"):\n                    done = True\n',
                   f'                if line.startswith("READY"):\n                    done = True\n                    {flag}[0] = True\n'))

@@ -2,7 +2,7 @@
 
 use super::{
     app::{App, Ask, Busy, Edits, Page, Picked, Row, Why, shorten, strength},
-    paint::{Line, Style, Symbols, fit, width},
+    paint::{Line, Span, Style, Symbols, fit, width},
 };
 use crate::{
     agent::Approval,
@@ -307,7 +307,8 @@ fn main(p: &mut Sheet, app: &App) {
     let count = app.rows().len() + app.after.is_some() as usize;
     let top = p.lines.len();
     let free = p.rows.saturating_sub(top + FOOTER);
-    let resources = resources(p, app, if wide { p.columns - (p.columns * 5 / 8).clamp(74, 82) - 1 } else { p.columns });
+    let across = if wide { p.columns - (p.columns * 5 / 8).clamp(74, 82) - 1 } else { p.columns };
+    let [detailed, short] = [true, false].map(|detail| resources(p, app, across, detail));
     let mut body: Vec<Line> = vec![];
     if wide {
         let left = (p.columns * 5 / 8).clamp(74, 82);
@@ -317,7 +318,8 @@ fn main(p: &mut Sheet, app: &App) {
         let right = p.columns - left - 1;
         let height = (free.saturating_sub(1).min(36)).max(choices.len() + 2);
         // The PC's resources below the explanation, as far as both fit.
-        let show = resources.as_ref().filter(|r| height >= r.len() + 2 + 10);
+        let fits = |r: &&Vec<Line>| height >= r.len() + 2 + 10;
+        let show = detailed.as_ref().filter(fits).or(short.as_ref().filter(fits));
         let below = show.map_or(0, |r| r.len() + 2);
         p.resources_shown = show.is_some();
         let inner = height - below - 2;
@@ -353,7 +355,8 @@ fn main(p: &mut Sheet, app: &App) {
             0
         };
         let gap = take(1);
-        let pc_box = resources.as_ref().filter(|r| take(r.len() + 3));
+        let mut fits = |r: &&Vec<Line>| take(r.len() + 3);
+        let pc_box = detailed.as_ref().filter(&mut fits).or(short.as_ref().filter(&mut fits));
         p.resources_shown = pc_box.is_some();
         let spaced = heads == 5 && take(3);
         // The explanation gets a line of its own for each fact, where all of them fit.
@@ -500,74 +503,149 @@ fn icon(s: &Symbols, row: Row) -> &'static str {
 
 fn resources_title(p: &Sheet, app: &App) -> Line {
     let pc = app.chosen().map_or("", |pc| &pc.name);
-    vec![(Accent, format!(" {}", icon(p.s, Row::Pc))), (Bold, fit(pc, 30, p.s.more)), (Dim, " now ".into())]
+    let mut title = vec![(Accent, format!(" {}", icon(p.s, Row::Pc))), (Bold, fit(pc, 14, p.s.more))];
+    match to_load(app) {
+        Some(m) => title.extend([(Dim, " with ".into()), (AccentBold, fit(&m.name, 12, p.s.more) + " ")]),
+        None => title.push((Dim, " now ".into())),
+    }
+    title
 }
 
-/// What the PC has in use, and what the chosen model would add: for a box beside or below the
-/// explanation. None where nothing is known of it.
-fn resources(p: &Sheet, app: &App, columns: usize) -> Option<Vec<Line>> {
+/// The chosen model, if starting would load it.
+fn to_load(app: &App) -> Option<&Model> {
+    let pc = app.chosen()?;
+    app.form().filter(|m| pc.is_loaded(m).is_none() && pc.state.usable() && pc.state != State::Unloading)
+}
+
+/// How one of the PC's memories is shared out, as it would be with the chosen model.
+struct Shares {
+    bar: Line,
+    /// Such as "4 + 19 = 23 of 32 GB".
+    sum: Span,
+    /// What the parts of the bar are, with their sizes.
+    parts: Vec<Span>,
+}
+
+fn shares(p: &Sheet, app: &App, pc: &Pc, graphics: bool, length: usize) -> Option<Shares> {
+    let m = match graphics {
+        true => pc.card.as_ref()?.memory,
+        false => pc.machine.as_ref().map(|m| Memory { used_mib: m.ram_used_mib, total_mib: m.ram_mib })?,
+    };
+    let of = |l: &Loaded| if graphics { l.vram_mib } else { l.ram_mib };
+    let new = to_load(app);
+    let adds = new.map_or(0, |n| if graphics { n.vram_mib } else { n.ram_mib });
+    let leaves: Vec<&str> = new.map_or(vec![], |n| pc.replaced(n).iter().map(|l| &l.name[..]).collect());
+    let limits = pc.limits.and(app.limits);
+    let limit = if graphics { limits.vram_pct } else { limits.ram_pct };
+
+    let total = m.total_mib.max(1);
+    let loaded = pc.loaded.iter().map(of).sum::<i64>().clamp(0, m.used_mib.max(0));
+    let others = m.used_mib - loaded;
+    let stay: Vec<&Loaded> = pc.loaded.iter().filter(|l| !leaves.contains(&&l.name[..])).collect();
+    let stays = stay.iter().map(|l| of(l)).sum::<i64>().clamp(0, loaded);
+    let then = others + stays + adds;
+    let over = adds > 0 && limit.map_or(then > total, |pct| then * 100 > total * pct as i64);
+    let new_style = if over { Warn } else { Accent };
+
+    // Each part ends where it does in the whole, so that rounding never adds up. What is there at
+    // all can be seen.
+    let cells = |mib: i64| ((mib * length as i64 + total / 2) / total).clamp(0, length as i64) as usize;
+    let (a, b) = (cells(others), cells(others + stays));
+    let mut c = cells(then);
+    if adds > 0 && c <= b {
+        c = (b + 1).min(length);
+    }
+    let mut rest = p.s.bar_rest.repeat(length - c);
+    if let Some(pct) = limit {
+        let at = (length * pct as usize / 100).saturating_sub(1);
+        if let Some(i) = at.checked_sub(c).filter(|i| *i < length - c) {
+            rest = p.s.bar_rest.repeat(i) + p.s.limit + &p.s.bar_rest.repeat(length - c - i - 1);
+        }
+    }
+    let bar = vec![
+        (Plain, p.s.bar.repeat(a)),
+        (Good, p.s.bar_model.repeat(b - a)),
+        (new_style, p.s.bar_adds.repeat(c - b)),
+        (Dim, rest),
+    ];
+    let sum = match adds {
+        0 => format!("{} of {} GB", gb(then), gb(m.total_mib)),
+        _ => format!("{} + {} = {} of {} GB", gb(others + stays), gb(adds), gb(then), gb(m.total_mib)),
+    };
+    let mut parts = vec![(Plain, format!("{} {} other programs", p.s.bar, gb(others)))];
+    if stays > 0 {
+        let names = stay.iter().map(|l| &l.name[..]).collect::<Vec<_>>().join(", ");
+        parts.push((Good, format!("{} {} {}", p.s.bar_model, gb(stays), fit(&names, 16, p.s.more))));
+    }
+    if let Some(n) = new {
+        let name = fit(&n.name, 14, p.s.more);
+        parts.push(match adds {
+            0 => (Dim, format!("{name}: not measured yet")),
+            _ => (if over { WarnBold } else { AccentBold }, format!("{} {} {name}", p.s.bar_adds, gb(adds))),
+        });
+    }
+    if then < total {
+        parts.push((Dim, format!("{} {} free", p.s.bar_rest, gb(total - then))));
+    }
+    parts.extend(limit.map(|pct| {
+        let style = if over { WarnBold } else { Dim };
+        (style, format!("{} limit {pct}%{}", p.s.limit, if over { ": too much" } else { "" }))
+    }));
+    if over && limit.is_none() {
+        parts.push((WarnBold, "more than there is".into()));
+    }
+    Some(Shares { bar, sum: (if over { Warn } else { Plain }, sum), parts })
+}
+
+/// What the PC has in use and what the chosen model would take, for a box beside or below the
+/// explanation; with `detail` also what each part is. None where nothing is known of it.
+fn resources(p: &Sheet, app: &App, columns: usize, detail: bool) -> Option<Vec<Line>> {
     let pc = app.chosen()?;
     let side = columns < 60;
-    let inner = Sheet {
-        lines: vec![],
-        columns: columns - 2 - MARGIN.len() - 1,
-        rows: p.rows,
-        s: p.s,
-        side,
-        roomy: false,
-        resources_shown: false,
-    };
-    let bar_length = if side { inner.columns - 3 } else { inner.columns.saturating_sub(13 + 2 + 44).clamp(10, 24) };
-    let form = app.form().filter(|m| pc.is_loaded(m).is_none() && pc.state.usable());
-    let limits = pc.limits.and(app.limits);
-    let mut lines = Sheet { lines: vec![], ..inner };
-    let bar = |m: Memory, part: fn(&Loaded) -> i64, adds: i64, pct: Option<u8>, what: &str| -> Line {
-        let total = m.total_mib.max(1);
-        let cells = |mib: i64| ((mib * bar_length as i64 + total / 2) / total).clamp(0, bar_length as i64) as usize;
-        let loaded = pc.loaded.iter().map(part).sum::<i64>().clamp(0, m.used_mib.max(0));
-        let freed: i64 = form.map_or(0, |f| pc.replaced(f).iter().map(part).sum());
-        let now = m.used_mib;
-        let then = (now - freed + adds).max(0);
-        let over = pct.is_some_and(|pct| then * 100 > total * pct as i64) && adds > 0;
-        let (others, models) = (cells(now - loaded), cells(now).saturating_sub(cells(now - loaded)));
-        let added = cells(then).saturating_sub(cells(now));
-        let rest = bar_length.saturating_sub(others + models + added);
-        let mut rest_line = p.s.bar_rest.repeat(rest);
-        if let Some(pct) = pct {
-            let at = (bar_length * pct as usize / 100).saturating_sub(1);
-            if let Some(i) = at.checked_sub(others + models + added).filter(|i| *i < rest) {
-                rest_line = p.s.bar_rest.repeat(i) + p.s.limit + &p.s.bar_rest.repeat(rest - i - 1);
+    let columns = columns - 2 - MARGIN.len() - 1;
+    let mut lines = Sheet { lines: vec![], columns, rows: p.rows, s: p.s, side, roomy: false, resources_shown: false };
+    const LABEL: usize = 13;
+    const SUM: usize = 24; // "100 + 27 = 127 of 128 GB"
+    let length = if side { columns - 3 } else { columns.saturating_sub(LABEL + 2 + SUM).clamp(10, 60) };
+    let mut known = false;
+    for (name, graphics) in [("Graphics", true), ("Memory", false)] {
+        let Some(shares) = shares(p, app, pc, graphics, length) else {
+            fact(&mut lines, name, unknown());
+            continue;
+        };
+        known = true;
+        if side {
+            let sum = (shares.sum.0, shares.sum.1);
+            let gap = (columns - 2).saturating_sub(width(name) + width(&sum.1));
+            lines.lines.push(vec![(Plain, MARGIN.into()), (Dim, name.into()), (Plain, " ".repeat(gap)), sum]);
+            lines.lines.push([(Plain, format!("{MARGIN}  "))].into_iter().chain(shares.bar).collect());
+        } else {
+            let sum = (shares.sum.0, format!("  {}", shares.sum.1));
+            fact(&mut lines, name, shares.bar.into_iter().chain([sum]).collect());
+        }
+        if detail {
+            // As many in each line as fit, and none is broken.
+            let (indent, room) = if side { (4, columns - 3) } else { (LABEL, columns - LABEL) };
+            let (mut line, mut used): (Line, usize) = (vec![(Plain, " ".repeat(indent))], 0);
+            for (style, text) in shares.parts {
+                let text = fit(&text, room, p.s.more);
+                if used > 0 && used + 3 + width(&text) > room {
+                    lines.lines.push(std::mem::replace(&mut line, vec![(Plain, " ".repeat(indent))]));
+                    used = 0;
+                }
+                if used > 0 {
+                    line.push((Plain, "   ".into()));
+                    used += 3;
+                }
+                used += width(&text);
+                line.push((style, text));
             }
+            lines.lines.push(line);
         }
-        let mut words = format!("{} of {} GB {what}", gb(now), gb(m.total_mib));
-        if adds > 0
-            && let Some(f) = form
-        {
-            words = format!("{} of {} GB, {} with {}", gb(now), gb(m.total_mib), gb(then), fit(&f.name, 14, p.s.more));
-        }
-        if let Some(pct) = pct {
-            words += &format!(", limit {pct}%");
-        }
-        vec![
-            (Accent, p.s.bar.repeat(others)),
-            (Good, p.s.bar_model.repeat(models)),
-            (if over { Warn } else { Accent }, p.s.bar_adds.repeat(added)),
-            (Dim, rest_line),
-            (if over { Warn } else { Plain }, format!("  {words}")),
-        ]
-    };
-    let ram = pc.machine.as_ref().map(|m| Memory { used_mib: m.ram_used_mib, total_mib: m.ram_mib });
-    let vram = pc.card.as_ref().map(|c| c.memory);
-    if vram.is_none() && ram.is_none() {
+    }
+    if !known {
         return None;
     }
-    let (vram_adds, ram_adds) = form.map_or((0, 0), |f| (f.vram_mib, f.ram_mib));
-    fact(
-        &mut lines,
-        "Graphics",
-        vram.map_or_else(unknown, |m| bar(m, |l| l.vram_mib, vram_adds, limits.vram_pct, "in use")),
-    );
-    fact(&mut lines, "Memory", ram.map_or_else(unknown, |m| bar(m, |l| l.ram_mib, ram_adds, limits.ram_pct, "in use")));
     let loaded: Vec<String> = pc
         .loaded
         .iter()
@@ -591,6 +669,15 @@ fn resources(p: &Sheet, app: &App, columns: usize) -> Option<Vec<Line>> {
             (Good, format!("{} ", p.s.dot)),
             (Plain, format!("{}{stays}", loaded.join(", "))),
             (Dim, "  u unloads".into()),
+        ],
+    };
+    let leaves: Vec<&str> = to_load(app).map_or(vec![], |m| pc.replaced(m).iter().map(|l| &l.name[..]).collect());
+    let loaded = match &leaves[..] {
+        [] => loaded,
+        names => vec![
+            (Good, format!("{} ", p.s.dot)),
+            (Plain, names.join(", ")),
+            (Dim, " now, and makes room for it".into()),
         ],
     };
     fact(&mut lines, "Loaded", loaded);
@@ -1110,8 +1197,10 @@ fn about_model(p: &mut Sheet, app: &App) {
         if m.tok_s > 0 {
             fact(p, "Writes", vec![(Plain, format!("{} tok/s", m.tok_s))]);
         }
-        let takes = takes(p, app, m);
-        fact(p, "Memory", takes);
+        if !preview(p, app) {
+            let takes = takes(p, app, m);
+            fact(p, "Memory", takes);
+        }
         if !m.about.is_empty() {
             fact(p, "Good at", vec![(Plain, m.about.clone())]);
         }
@@ -1128,11 +1217,27 @@ fn about_model(p: &mut Sheet, app: &App) {
     let size: Vec<String> = names.chain(size).chain(speed).chain(context).collect();
     let size = if size.is_empty() { unknown() } else { vec![(Plain, fit(&size.join(", "), room, p.s.more))] };
     fact(p, "Size", size);
+    if preview(p, app) {
+        return;
+    }
     let takes = takes(p, app, m);
     fact(p, "Memory", takes);
     if !m.about.is_empty() {
         fact(p, "Good at", vec![(Plain, fit(&m.about, room, p.s.more))]);
     }
+}
+
+/// What the PC's memory would look like with the chosen model, where there is no box with that.
+fn preview(p: &mut Sheet, app: &App) -> bool {
+    let known = to_load(app).is_some_and(|m| m.vram_mib + m.ram_mib > 0);
+    let Some(pc) = app.chosen().filter(|_| known && !p.resources_shown) else { return false };
+    let length = if p.side { p.columns - 3 } else { p.columns.saturating_sub(13 + 2 + 24).clamp(10, 60) };
+    for (name, graphics) in [("Graphics", true), ("Memory", false)] {
+        let Some(shares) = shares(p, app, pc, graphics, length) else { continue };
+        let sum = (shares.sum.0, format!("  {}", shares.sum.1));
+        fact(p, name, shares.bar.into_iter().chain([sum]).collect());
+    }
+    true
 }
 
 /// What a model needs of the PC's memory, and whether it can have that now.

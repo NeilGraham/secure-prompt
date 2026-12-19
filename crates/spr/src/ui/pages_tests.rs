@@ -175,7 +175,13 @@ fn loaded_models_and_limits() {
     assert!(matches!(a.page, Page::Models { at: 1 }), "it stays there");
     press(&mut a, &[KeyCode::Down, KeyCode::Enter]);
     assert!(matches!(a.page, Page::Main) && a.model == "small");
-    assert!(text(&a, 80, 24).contains("needs 6 GB graphics memory and 2 GB RAM; replaces qwen4"));
+    let shown = text(&a, 80, 24);
+    assert!(shown.contains("▓") && shown.contains("4 + 6 = 10 of 24 GB"), "without qwen4, which it replaces: {shown}");
+    let shown = text(&a, 120, 46);
+    for part in ["gaming-pc with small", "━ 4 other programs", "▓ 6 small", "─ 14 free", "qwen4 now, and makes room"]
+    {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
 
     // Beside the loaded one, where the engine keeps two.
     a.limits = Limits { vram_pct: Some(80), ram_pct: None };

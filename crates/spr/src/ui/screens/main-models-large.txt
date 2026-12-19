@@ -19,18 +19,18 @@
   │   ❝ Chat     ▐+ New▌  → Resume                                         │ │                                       │
   │                                                                        │ │                                       │
   │              ▐▶ Start Claude Code on gaming-pc▌                        │ │                                       │
-  │                                                                        │ │                                       │
-  │                                                                        │ │                                       │
-  │                                                                        │ │                                       │
-  │                                                                        │ │                                       │
   │                                                                        │ ╰───────────────────────────────────────╯
-  │                                                                        │ ╭─ ▣ gaming-pc now ─────────────────────╮
-  │                                                                        │ │  Graphics                             │
+  │                                                                        │ ╭─ ▣ gaming-pc with deepseek ───────────╮
+  │                                                                        │ │  Graphics               14 of 24 GB   │
   │                                                                        │ │    ━━━━━━━━━━━━━━━━━━━──────────────  │
-  │                                                                        │ │    14 of 24 GB in use                 │
-  │                                                                        │ │  Memory                               │
+  │                                                                        │ │    ━ 14 other programs                │
+  │                                                                        │ │    deepseek: not measured yet         │
+  │                                                                        │ │    ─ 10 free                          │
+  │                                                                        │ │  Memory                39 of 127 GB   │
   │                                                                        │ │    ━━━━━━━━━━───────────────────────  │
-  │                                                                        │ │    39 of 127 GB in use                │
+  │                                                                        │ │    ━ 39 other programs                │
+  │                                                                        │ │    deepseek: not measured yet         │
+  │                                                                        │ │    ─ 88 free                          │
   │                                                                        │ │  Loaded                               │
   │                                                                        │ │    nothing                            │
   ╰────────────────────────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯

@@ -14,11 +14,11 @@
 
   ╭─ ✦ Model ────────────────────────────────────────────────────────────────╮
   │  Name       deepseek                                                     │
-  │  On disk    260 GB                                                       │
-  │  Writes     60 tok/s                                                     │
-  │  Memory     × would fill 20 of 24 GB graphics memory; the limit is 50%   │
-  │  Good at    Hard problems.                                               │
+  │  Size       260 GB, writes 60 tok/s                                      │
+  │  Graphics   ━━━━━▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓─────  4 + 16 = 20 of 24 GB       │
+  │  Memory     ━━━━━━━▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓──  28 + 90 = 118 of 127 GB    │
   ╰──────────────────────────────────────────────────────────────────────────╯
+
   ▲ deepseek is over the limit on gaming-pc. Choose another model.
 
   Enter to compare · ↑↓ move · ←→ change · u unload · ? more · q quit

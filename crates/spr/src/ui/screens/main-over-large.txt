@@ -19,20 +19,20 @@
   │   ❝ Chat     ▐+ New▌  → Resume                                         │ │                                       │
   │                                                                        │ │                                       │
   │              ▐▶ Start Claude Code on gaming-pc▌                        │ │                                       │
-  │                                                                        │ │                                       │
-  │                                                                        │ │                                       │
   │                                                                        │ ╰───────────────────────────────────────╯
-  │                                                                        │ ╭─ ▣ gaming-pc now ─────────────────────╮
-  │                                                                        │ │  Graphics                             │
-  │                                                                        │ │    ━━━━━━█████████████▓▓▓▓▓▓▓▓▓─────  │
-  │                                                                        │ │    14 of 24 GB, 20 with deepseek,     │
-  │                                                                        │ │    limit 50%                          │
-  │                                                                        │ │  Memory                               │
-  │                                                                        │ │    ━━━━━━━███▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓──  │
-  │                                                                        │ │    39 of 127 GB, 118 with deepseek,   │
-  │                                                                        │ │    limit 80%                          │
+  │                                                                        │ ╭─ ▣ gaming-pc with deepseek ───────────╮
+  │                                                                        │ │  Graphics      4 + 16 = 20 of 24 GB   │
+  │                                                                        │ │    ━━━━━━▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓─────  │
+  │                                                                        │ │    ━ 4 other programs                 │
+  │                                                                        │ │    ▓ 16 deepseek   ─ 4 free           │
+  │                                                                        │ │    ┊ limit 50%: too much              │
+  │                                                                        │ │  Memory     28 + 90 = 118 of 127 GB   │
+  │                                                                        │ │    ━━━━━━━▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓──  │
+  │                                                                        │ │    ━ 28 other programs                │
+  │                                                                        │ │    ▓ 90 deepseek   ─ 9 free           │
+  │                                                                        │ │    ┊ limit 80%: too much              │
   │                                                                        │ │  Loaded                               │
-  │                                                                        │ │    ● qwen4 (1 running)  u unloads     │
+  │                                                                        │ │    ● qwen4 now, and makes room for it │
   ╰────────────────────────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯
 
   ▲ deepseek is over the limit on gaming-pc. Choose another model.

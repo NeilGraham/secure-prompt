@@ -19,18 +19,18 @@
   │ ❯ ❝ Chat     ▐→ Resume: Repair the login after a password chan…▌  2 of │ │                                       │
   │                                                                        │ │                                       │
   │              ▐▶ Resume with Claude Code on gaming-pc▌                  │ │                                       │
-  │                                                                        │ │                                       │
-  │                                                                        │ │                                       │
-  │                                                                        │ │                                       │
-  │                                                                        │ │                                       │
   │                                                                        │ ╰───────────────────────────────────────╯
-  │                                                                        │ ╭─ ▣ gaming-pc now ─────────────────────╮
-  │                                                                        │ │  Graphics                             │
+  │                                                                        │ ╭─ ▣ gaming-pc with qwen4 ──────────────╮
+  │                                                                        │ │  Graphics               14 of 24 GB   │
   │                                                                        │ │    ━━━━━━━━━━━━━━━━━━━──────────────  │
-  │                                                                        │ │    14 of 24 GB in use                 │
-  │                                                                        │ │  Memory                               │
+  │                                                                        │ │    ━ 14 other programs                │
+  │                                                                        │ │    qwen4: not measured yet            │
+  │                                                                        │ │    ─ 10 free                          │
+  │                                                                        │ │  Memory                39 of 127 GB   │
   │                                                                        │ │    ━━━━━━━━━━───────────────────────  │
-  │                                                                        │ │    39 of 127 GB in use                │
+  │                                                                        │ │    ━ 39 other programs                │
+  │                                                                        │ │    qwen4: not measured yet            │
+  │                                                                        │ │    ─ 88 free                          │
   │                                                                        │ │  Loaded                               │
   │                                                                        │ │    nothing                            │
   ╰────────────────────────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯

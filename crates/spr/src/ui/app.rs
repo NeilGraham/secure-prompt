@@ -2,6 +2,7 @@
 //! or the network: `key` and `happened` return what should be done.
 
 use super::paint::Look;
+use crate::setups::{self, Setup};
 use crate::{
     agent::{Approval, Chat},
     chats::{Found, Place},
@@ -157,6 +158,10 @@ pub enum Do {
     Install,
     /// Unload what is loaded on the chosen PC, unless someone uses it.
     Unload,
+    /// The answer after a session.
+    Keep(After),
+    /// Let the chosen tool use the internet itself, after the warning.
+    Online,
     /// Run the command that repairs the sandbox.
     Fix,
     CheckSandbox,
@@ -170,12 +175,17 @@ pub enum Do {
 /// The rows of the main page.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Row {
+    /// After a session: whether the model stays loaded.
+    After,
     Pc,
     Model,
     /// Only where there is something to choose.
     Quant,
     Context,
     Tool,
+    /// Only where the tool has several.
+    Setup,
+    Online,
     Sandbox,
     /// What the sandbox lets through; only with one.
     Edits,
@@ -185,6 +195,25 @@ pub enum Row {
     Approval,
     Folder,
     Chat,
+    Start,
+}
+
+/// A session that has ended, as long as it is open what becomes of its model.
+#[derive(Clone, Debug, PartialEq)]
+pub struct After {
+    pub tool: Tool,
+    pub pc: String,
+    pub model: String,
+    /// What is pointed at: minutes, 0 for unloading it.
+    pub minutes: u32,
+}
+
+/// Models that a PC was told to unload.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Unloading {
+    pub pc: String,
+    pub models: String,
+    pub since: Duration,
 }
 
 /// What the agent may change.
@@ -231,6 +260,14 @@ pub struct App {
     /// By folder.
     pub selections: BTreeMap<PathBuf, Selection>,
     pub internet: bool,
+    /// The tools that may use the internet themselves. Not remembered either.
+    pub online: Vec<Tool>,
+    /// The setup chosen for each tool, by its name.
+    pub setups: BTreeMap<String, String>,
+    /// Those there are, in the order of `tools::ALL`.
+    known_setups: [Vec<Setup>; 4],
+    pub after: Option<After>,
+    pub unloading: Option<Unloading>,
     pub my_settings: bool,
     /// Chosen with a sandbox, which is remembered, and without one, which is not.
     pub approvals: [Option<Approval>; 2],
@@ -275,6 +312,11 @@ impl App {
             edits: Edits::Folder,
             selections: BTreeMap::new(),
             internet: false,
+            online: vec![],
+            setups: last.setups,
+            known_setups: tools::ALL.map(|t| setups::of(t).unwrap_or_else(|_| setups::built_in(t))),
+            after: None,
+            unloading: None,
             my_settings: false,
             approvals: [last.approval.parse().ok(), None],
             keep_minutes: last.keep_minutes.unwrap_or(config::KEEP_MINUTES),
@@ -302,6 +344,7 @@ impl App {
             approval: self.approvals[0].map_or("", Approval::name).into(),
             keep_minutes: Some(self.keep_minutes),
             ask_after: Some(self.ask_after),
+            setups: self.setups.clone(),
             limits: self.limits,
         }
     }
@@ -322,6 +365,9 @@ impl App {
                 Picked::Last => Chat::Last,
                 Picked::One(found) => found.chat,
             },
+            online: self.is_online(),
+            setup: self.setup().map_or(String::new(), |s| s.name.clone()),
+            ask: false, // the menu does
             extra: vec![],
         }
     }
@@ -390,6 +436,59 @@ impl App {
         let found = editable::entries(&self.folder.join(&dir));
         let at = from.and_then(|name| found.iter().position(|e| e.name == name)).map_or(0, |at| at + 1);
         self.page = Page::Paths { dir, found, at };
+    }
+
+    /// Whether the chosen tool may use the internet itself. With the user's own settings, those decide.
+    pub fn is_online(&self) -> bool {
+        self.online.contains(&self.tool) && if self.open { !self.my_settings } else { self.internet }
+    }
+
+    /// In the sandbox the tool and what it runs have the same network, so this is for both.
+    pub fn set_online(&mut self, on: bool) {
+        self.online.retain(|t| *t != self.tool);
+        if on {
+            self.online.push(self.tool);
+            self.internet |= !self.open;
+        }
+    }
+
+    /// The setups of the chosen tool.
+    pub fn setups(&self) -> &[Setup] {
+        &self.known_setups[self.tool as usize]
+    }
+
+    /// The one chosen, unless it is the standard one.
+    pub fn setup(&self) -> Option<&Setup> {
+        let name = self.setups.get(self.tool.name())?;
+        self.setups().iter().skip(1).find(|s| s.name == *name)
+    }
+
+    /// The times to choose from after a session, 0 first. No more than fit beside each other in
+    /// the smallest window: that the model can be unloaded must always be seen.
+    pub fn after_times(&self) -> Vec<u32> {
+        let usual = config::keep_at_least(self.keep_minutes);
+        let mut all = vec![0, 5, 15, 30, 60, 120];
+        if !all.contains(&usual) {
+            all.remove(if usual > 60 { 5 } else { 2 });
+            all.push(usual);
+            all.sort();
+        }
+        all
+    }
+
+    /// Asks what becomes of the model of a session that has ended.
+    pub fn ask_after_session(&mut self, tool: Tool, pc: String, model: String) {
+        let minutes = config::keep_at_least(self.keep_minutes);
+        self.after = Some(After { tool, pc, model, minutes });
+        (self.page, self.row) = (Page::Main, Row::After);
+    }
+
+    /// The question is not open any more.
+    pub fn end_after(&mut self) {
+        self.after = None;
+        if self.row == Row::After {
+            self.row = Row::Start;
+        }
     }
 
     fn mode(&self) -> Mode {
@@ -538,7 +637,7 @@ impl App {
         self.set_folder(found.folder.clone());
         let was_open = self.open;
         (self.open, self.my_settings) = (found.place != Place::Sandbox, found.place == Place::Own);
-        (self.page, self.row, self.note) = (Page::Main, Row::Chat, None);
+        (self.page, self.row, self.note) = (Page::Main, Row::Start, None);
         // Where a chat is kept decides where it goes on. Say so when that changes the sandbox.
         self.note = match (was_open, self.open) {
             (true, false) => {
@@ -551,7 +650,8 @@ impl App {
     }
 
     /// New states of the PCs. A choice is made only if there is none yet.
-    pub fn set_pcs(&mut self, pcs: Vec<Pc>, trouble: Option<String>) {
+    pub fn set_pcs(&mut self, mut pcs: Vec<Pc>, trouble: Option<String>) {
+        self.see_unloading(&mut pcs);
         if !pcs.iter().any(|p| p.name == self.pc) {
             let best = pcs.iter().find(|p| p.state == State::Ready).or(pcs.iter().find(|p| p.state.usable()));
             self.pc = best.or(pcs.first()).map_or(String::new(), |p| p.name.clone());
@@ -560,14 +660,40 @@ impl App {
         self.trouble = trouble;
     }
 
+    /// Shows a PC as unloading from when it was told so until it has done that.
+    fn see_unloading(&mut self, pcs: &mut [Pc]) {
+        const MOST: Duration = Duration::from_secs(45);
+        let Some(u) = &self.unloading else { return };
+        let Some(pc) = pcs.iter_mut().find(|p| p.name == u.pc) else { return };
+        if matches!(pc.state, State::On | State::Off) && pc.loaded.is_empty() {
+            self.note = Some((true, format!("{} is unloaded on {}.", u.models, u.pc)));
+            self.unloading = None;
+        } else if pc.state == State::Loading || self.clock.saturating_sub(u.since) > MOST {
+            self.unloading = None; // someone wants it again, or it does not say
+        } else if pc.state.usable() {
+            pc.state = State::Unloading;
+        }
+    }
+
+    /// From now on the PC shows as unloading.
+    pub fn start_unloading(&mut self, pc: &str, models: String) {
+        self.unloading = Some(Unloading { pc: pc.into(), models, since: self.clock });
+        if let Some(known) = self.pcs.iter_mut().flatten().find(|p| p.name == pc && p.state.usable()) {
+            known.state = State::Unloading;
+        }
+    }
+
     pub fn rows(&self) -> Vec<Row> {
         let model = (!self.models().is_empty()).then_some(Row::Model);
         let quant = (self.quants().len() > 1).then_some(Row::Quant);
         let context = (models::contexts(&self.forms()).len() > 1).then_some(Row::Context);
-        let rows = [Row::Pc].into_iter().chain(model).chain(quant).chain(context);
-        let rows = rows.chain([Row::Tool, Row::Folder, Row::Sandbox]);
+        let after = self.after.as_ref().map(|_| Row::After);
+        let setup = (self.setups().len() > 1).then_some(Row::Setup);
+        let online = (!self.open || !self.my_settings).then_some(Row::Online);
+        let rows = after.into_iter().chain([Row::Pc]).chain(model).chain(quant).chain(context);
+        let rows = rows.chain([Row::Tool]).chain(setup).chain(online).chain([Row::Folder, Row::Sandbox]);
         let more = if self.open { vec![Row::Settings] } else { vec![Row::Edits, Row::Internet] };
-        rows.chain(more).chain([Row::Approval, Row::Chat]).collect()
+        rows.chain(more).chain([Row::Approval, Row::Chat, Row::Start]).collect()
     }
 
     pub fn paste(&mut self, text: &str) {
@@ -744,6 +870,12 @@ impl App {
     fn main_key(&mut self, key: KeyCode) -> Option<Do> {
         self.note = None;
         match key {
+            KeyCode::Esc if self.after.is_some() => self.end_after(), // it stays as it was proposed
+            KeyCode::Enter if self.row == Row::After => {
+                let after = self.after.clone()?;
+                self.end_after();
+                return Some(Do::Keep(after));
+            }
             KeyCode::Char('q') | KeyCode::Esc => return Some(Do::Quit),
             KeyCode::Char('?') => self.page = Page::More { at: 0 },
             KeyCode::Char('i') if self.servers.is_empty() => self.page = self.invite_page(),
@@ -756,7 +888,7 @@ impl App {
                 return Some(Do::ReadChats);
             }
             KeyCode::Char('e') => self.turn(Row::Edits),
-            KeyCode::Char('u') if self.chosen().is_some_and(|pc| !pc.loaded.is_empty()) => return Some(Do::Unload),
+            KeyCode::Char('u') if self.can_unload() => return Some(Do::Unload),
             // New starts, as Enter does everywhere; Resume opens the list to choose from.
             KeyCode::Enter if self.row == Row::Chat && !matches!(self.chat(), Picked::New) => {
                 return Some(Do::ReadChats);
@@ -797,6 +929,10 @@ impl App {
             }
         }
         None
+    }
+
+    pub fn can_unload(&self) -> bool {
+        self.chosen().is_some_and(|pc| !pc.loaded.is_empty() && pc.state != State::Unloading)
     }
 
     /// Keys in the list of what can be changed.
@@ -936,13 +1072,37 @@ impl App {
                 let at = tools::ALL.iter().position(|t| *t == self.tool).unwrap_or(0);
                 self.tool = tools::ALL[step(at, tools::ALL.len())];
             }
+            Row::Setup => {
+                let all = self.setups();
+                let now = self.setup().map_or(0, |s| all.iter().position(|a| a.name == s.name).unwrap_or(0));
+                if let Some(next) = all.get(step(now, all.len().max(1))).map(|s| s.name.clone()) {
+                    self.setups.insert(self.tool.name().into(), next);
+                }
+            }
+            Row::Online if self.is_online() => self.set_online(false),
+            Row::Online if self.tool.calls_its_maker() => self.page = online_page(self.tool),
+            Row::Online => self.set_online(true),
+            Row::After => {
+                let times = self.after_times();
+                if let Some(after) = &mut self.after {
+                    let at = times.iter().position(|t| *t == after.minutes).unwrap_or(0);
+                    let next = if back { at.saturating_sub(1) } else { (at + 1).min(times.len() - 1) };
+                    after.minutes = times[next];
+                }
+            }
+            Row::Start => {}
             Row::Sandbox => self.open = !self.open,
             Row::Edits => {
                 const ALL: [Edits; 3] = [Edits::Folder, Edits::Nothing, Edits::Selected];
                 let at = ALL.iter().position(|e| *e == self.edits).unwrap_or(0);
                 self.set_edits(ALL[step(at, ALL.len())]);
             }
-            Row::Internet => self.internet = !self.internet,
+            Row::Internet => {
+                self.internet = !self.internet;
+                if !self.internet {
+                    self.online.clear(); // there is nothing to use
+                }
+            }
             Row::Settings => self.my_settings = !self.my_settings,
             Row::Approval => self.turn_approval(back),
             // New, or Resume: the last chat here until one is chosen from the list.
@@ -1051,6 +1211,28 @@ impl More {
         };
         (title.into(), explanation)
     }
+}
+
+/// Before a tool that tells its maker things may use the internet itself.
+fn online_page(tool: Tool) -> Page {
+    let (title, maker) = (tool.title(), tool.maker());
+    Page::Ask(Ask {
+        title: format!("Let {title} itself use the internet? This is not recommended."),
+        text: vec![
+            format!(
+                "{title} is made to work with {maker}'s servers. With this it can contact them by itself, and spr \
+                 cannot promise what they learn about you and your work. Your model needs none of it."
+            ),
+            "For commands and web pages, the row Internet is enough. To download extensions, opencode and pi are \
+             the better choice."
+                .into(),
+        ],
+        command: None,
+        yes: "Allow it anyway, this time".into(),
+        no: "Keep it off".into(),
+        at_yes: false,
+        then: Do::Online,
+    })
 }
 
 fn leave_page(name: &str, at: usize) -> Page {

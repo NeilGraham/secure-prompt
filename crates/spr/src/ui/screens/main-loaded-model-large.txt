@@ -1,24 +1,24 @@
 
   ◆ Secure Prompt 1.0.0  ·  alice
-  ╭─ Start ────────────────────────────────────────────────────────────────╮ ╭─ ✦ Model ─────────────────────────────╮
+  ╭─ Session ──────────────────────────────────────────────────────────────╮ ╭─ ✦ Model ─────────────────────────────╮
   │ Computer and model ─────────────────────────────────────────────────── │ │  Name                                 │
   │   ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   1 of 5  │ │    qwen4                              │
   │ ❯ ✦ Model    ▐● qwen4▌  × deepseek   small     Enter  to compare       │ │  On disk                              │
   │                                                                        │ │    34 GB                              │
   │ Work ───────────────────────────────────────────────────────────────── │ │  Writes                               │
   │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │    690 tok/s                          │
-  │   ▤ Folder    /home/alice/code/website                                 │ │  Memory                               │
-  │                                                                        │ │    ● loaded now and answering a       │
-  │ What it may do ─────────────────────────────────────────────────────── │ │    request; you can use it, too       │
-  │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │  Good at                              │
-  │   ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected                   │ │    Hard problems.                     │
+  │   ⇅ Online   ▐○ Off▌  ▲ On                                             │ │  Memory                               │
+  │   ▤ Folder    /home/alice/code/website                                 │ │    ● loaded now and answering a       │
+  │                                                                        │ │    request; you can use it, too       │
+  │ What it may do ─────────────────────────────────────────────────────── │ │  Good at                              │
+  │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │    Hard problems.                     │
+  │   ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected                   │ │                                       │
   │   ⊕ Internet ▐○ Off▌  ⊕ On                                             │ │                                       │
   │   ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌  │ │                                       │
   │                                                                        │ │                                       │
   │   ❝ Chat     ▐+ New▌  → Resume                                         │ │                                       │
   │                                                                        │ │                                       │
-  │                                                                        │ │                                       │
-  │                                                                        │ │                                       │
+  │              ▐▶ Start Claude Code on gaming-pc▌                        │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ │                                       │

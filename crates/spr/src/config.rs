@@ -72,6 +72,8 @@ pub struct Last {
     pub keep_minutes: Option<u32>,
     /// Whether to ask that after each session; none: yes.
     pub ask_after: Option<bool>,
+    /// How each tool is started, by its name, where that is not the standard way.
+    pub setups: BTreeMap<String, String>,
     /// How much of a PC's memory the user wants in use at most. Its owner can have a limit, too.
     pub limits: Limits,
 }
@@ -82,6 +84,11 @@ pub const MOST_KEEP_MINUTES: u32 = 720;
 
 pub fn keep_minutes() -> u32 {
     last().keep_minutes.unwrap_or(KEEP_MINUTES).min(MOST_KEEP_MINUTES)
+}
+
+/// What is proposed after a session, and holds until that is answered.
+pub fn keep_at_least(minutes: u32) -> u32 {
+    if minutes > 0 { minutes } else { KEEP_MINUTES }
 }
 
 pub fn ask_after() -> bool {

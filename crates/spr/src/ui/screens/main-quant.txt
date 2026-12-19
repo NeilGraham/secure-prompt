@@ -1,18 +1,18 @@
   ◆ Secure Prompt 1.0.0  ·  alice
-  Computer and model ─────────────────────────────────────────────────────────
     ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   × old-laptop
     ✦ Model    ▐qwen4▌
   ❯ ◧ Quant     Q3_XXS  ▐Q4_XS▌
     ≋ Context   64K   96K  ▐128K▌
-  Work ───────────────────────────────────────────────────────────────────────
     ❖ Tool     ▐Claude Code▌  opencode   Codex   pi
+    ⇅ Online   ▐○ Off▌  ▲ On
     ▤ Folder    /home/alice/code/website
-  What it may do ─────────────────────────────────────────────────────────────
     ◈ Sandbox  ▐✓ On▌  ▲ Off
     ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected
     ⊕ Internet ▐○ Off▌  ⊕ On
     ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌
     ❝ Chat     ▐+ New▌  → Resume
+
+               ▐▶ Start Claude Code on gaming-pc▌
   ╭─ ◧ Quant ────────────────────────────────────────────────────────────────╮
   │  Name       Qwen4 35B A3B  by Alibaba                                    │
   │  Size       35B, Q4_XS, 21 GB, 128K context                              │

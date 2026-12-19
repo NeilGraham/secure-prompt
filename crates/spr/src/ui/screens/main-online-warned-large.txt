@@ -1,0 +1,40 @@
+
+  ◆ Secure Prompt 1.0.0  ·  alice
+  ╭─ Session ──────────────────────────────────────────────────────────────╮ ╭─ ⇅ Online ────────────────────────────╮
+  │ Computer and model ─────────────────────────────────────────────────── │ │  Not recommended: Claude Code can now │
+  │   ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   1 of 5  │ │  contact Anthropic by itself.         │
+  │   ✦ Model    ▐qwen4▌                                                   │ │  Its commands have the same network,  │
+  │                                                                        │ │  so Internet is on too, and your      │
+  │ Work ───────────────────────────────────────────────────────────────── │ │  other files are hidden.              │
+  │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │                                       │
+  │ ❯ ⇅ Online    ○ Off  ▐▲ On▌                                            │ │                                       │
+  │   ▤ Folder    /home/alice/code/website                                 │ │                                       │
+  │                                                                        │ │                                       │
+  │ What it may do ─────────────────────────────────────────────────────── │ │                                       │
+  │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │                                       │
+  │   ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected                   │ │                                       │
+  │   ⊕ Internet  ○ Off  ▐⊕ On▌                                            │ │                                       │
+  │   ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌  │ │                                       │
+  │                                                                        │ │                                       │
+  │   ❝ Chat     ▐+ New▌  → Resume                                         │ │                                       │
+  │                                                                        │ │                                       │
+  │              ▐▶ Start Claude Code on gaming-pc▌                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ ╰───────────────────────────────────────╯
+  │                                                                        │ ╭─ ▣ gaming-pc now ─────────────────────╮
+  │                                                                        │ │  Graphics                             │
+  │                                                                        │ │    ━━━━━━━━━━━━━━━━━━━──────────────  │
+  │                                                                        │ │    14 of 24 GB in use                 │
+  │                                                                        │ │  Memory                               │
+  │                                                                        │ │    ━━━━━━━━━━───────────────────────  │
+  │                                                                        │ │    39 of 127 GB in use                │
+  │                                                                        │ │  Loaded                               │
+  │                                                                        │ │    nothing                            │
+  ╰────────────────────────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯
+
+  ▶ Claude Code will run on gaming-pc in a sandbox with internet.
+
+  Enter to start · ↑↓ move · ←→ change · ? more · q quit

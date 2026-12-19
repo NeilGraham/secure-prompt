@@ -43,6 +43,7 @@ Agents run in a sandbox, which the operating system enforces. It does not rely o
 | `Sandbox` | **On**, Off | Off: the agent can use the internet and change anything you can, and its chats are not encrypted |
 | `Edits` | **This folder**, Nothing, Selected | What it can change. With `Nothing`, not even programs that the agent runs can change a file of yours. Good for questions and reviews; builds that write into the project fail. `Selected`: only the files and folders you choose, [see below](#choosing-what-it-can-change) |
 | `Internet` | **Off**, On | On: it reaches public websites, and nothing on your home network. In exchange it no longer sees your files outside the project, so it cannot send them anywhere |
+| `Online` | **Off**, On | On: the tool itself may use the internet, too, to download what it can be extended with; see [below](#tools-that-go-online) |
 
 `spr` starts with the choices in bold each time. The agents are told where they are, so they do not try what cannot work.
 
@@ -51,6 +52,23 @@ Good to know:
   leave it off for work that is secret.
 - With `Edits` on `This folder` it can still delete or break what is in there. Keep projects in git.
 - With `Internet` off, run things like `npm install` or `git push` yourself in another terminal. With it on, git works over https, not SSH.
+
+### Tools that go online
+`Internet` is for what the agent does: web pages, `git`, `npm`. `Online`, below `Tool`, is for the tool itself. Without it, the tool contacts nobody but your model.
+
+- **opencode and pi** can then download plugins, language servers and extensions, such as with `pi install`. Packages from npm need `npm` on this computer.
+- **Claude Code and Codex: not recommended.** They are made to work with Anthropic's and OpenAI's servers and can contact them by themselves. spr asks before it allows that. Telemetry
+  and updating themselves stay off, but spr cannot promise what their makers learn.
+
+In the sandbox, the tool and the commands it runs have the same network, so `Online` turns `Internet` on as well, and your files outside the project are hidden. It is never remembered for
+the next start. What was downloaded is kept with the tool's encrypted history. As a command: `spr run pi --online`.
+
+### Setups
+A tool can be started in different ways, with `Setup` below `Tool` or `--setup NAME`. pi has **Codemode**: the model can also write small scripts that call many tools at once and return
+only what matters. For your own, make `setups.json` in spr's settings folder, with the arguments the tool gets (see `examples/setups.json`):
+```json
+{ "pi": [ { "name": "look only", "about": "It cannot run or change anything.", "args": ["--tools", "read,grep,find,ls"] } ] }
+```
 
 ### Choosing what it can change
 Set `Edits` to `Selected` and press Enter. The list shows the folder you work in; the first line stands for all of it.
@@ -91,9 +109,11 @@ Left and right change the PC; what is known about it is shown below. `Model` wor
 the others wait a moment. In the bars for graphics memory and RAM, the thick part is what the loaded models take and the thin part is everything else.
 Choosing another model loads it beside the first or in its place, as the PC is set up; `Memory` below the model says which.
 
-**After a session** spr asks whether the model stays loaded for your next one, and how long (←→), or is unloaded now. It unloads only if nobody else uses it
-or asked to keep it, and the PC's owner sets the longest time. `spr keep 15` answers once for all, `spr keep ask` asks again. In the menu, `u` unloads what
-is loaded on the chosen PC and not in use.
+**After a session** you are back in the menu, which asks first what becomes of the model: `▼ Unload now`, or `● Keep` it loaded for your next session, and how long (←→, then Enter).
+Until you answer, it stays as long as the last time. It unloads only if nobody else uses it or asked to keep it, and the PC's owner sets the longest time. Ctrl+C does not end the menu
+there. `u` unloads later what is loaded on the chosen PC and not in use; until that is done, the PC shows as *unloading*. `spr keep 15` answers once for all, `spr keep ask` asks again.
+
+![After a session: unload the model, or keep it](images/after.png)
 
 **A limit** keeps part of a PC free for other things. Press `?` to set yours, for graphics memory and for RAM, or use `spr limit 80`. It counts everything
 in use there, not only models. The owner can set one, too, and the stricter one counts. Models that would go over it are grey with a cross (`×`): you can look

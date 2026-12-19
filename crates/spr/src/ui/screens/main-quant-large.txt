@@ -1,6 +1,6 @@
 
   ◆ Secure Prompt 1.0.0  ·  alice
-  ╭─ Start ────────────────────────────────────────────────────────────────╮ ╭─ ◧ Quant ─────────────────────────────╮
+  ╭─ Session ──────────────────────────────────────────────────────────────╮ ╭─ ◧ Quant ─────────────────────────────╮
   │ Computer and model ─────────────────────────────────────────────────── │ │  Name                                 │
   │   ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   1 of 5  │ │    Qwen4 35B A3B                      │
   │   ✦ Model    ▐qwen4▌                                                   │ │  Made by                              │
@@ -9,18 +9,18 @@
   │                                                                        │ │    35B                                │
   │ Work ───────────────────────────────────────────────────────────────── │ │  Quantized                            │
   │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │    Q4_XS                              │
-  │   ▤ Folder    /home/alice/code/website                                 │ │  On disk                              │
-  │                                                                        │ │    21 GB                              │
-  │ What it may do ─────────────────────────────────────────────────────── │ │  Memory                               │
-  │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │    not known yet                      │
-  │   ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected                   │ │  Good at                              │
-  │   ⊕ Internet ▐○ Off▌  ⊕ On                                             │ │    Quick all-round coding; small      │
-  │   ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌  │ │    edits, questions, scripts.         │
+  │   ⇅ Online   ▐○ Off▌  ▲ On                                             │ │  On disk                              │
+  │   ▤ Folder    /home/alice/code/website                                 │ │    21 GB                              │
+  │                                                                        │ │  Memory                               │
+  │ What it may do ─────────────────────────────────────────────────────── │ │    not known yet                      │
+  │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │  Good at                              │
+  │   ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected                   │ │    Quick all-round coding; small      │
+  │   ⊕ Internet ▐○ Off▌  ⊕ On                                             │ │    edits, questions, scripts.         │
+  │   ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌  │ │                                       │
   │                                                                        │ │                                       │
   │   ❝ Chat     ▐+ New▌  → Resume                                         │ │                                       │
   │                                                                        │ │                                       │
-  │                                                                        │ │                                       │
-  │                                                                        │ │                                       │
+  │              ▐▶ Start Claude Code on gaming-pc▌                        │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ ╰───────────────────────────────────────╯

@@ -21,6 +21,7 @@ use std::{sync::Arc, time::Duration};
 pub enum State {
     Ready,
     Loading,
+    Unloading,
     /// On, with nothing loaded.
     On,
     InUse,
@@ -35,6 +36,7 @@ impl State {
         match self {
             State::Ready => "ready",
             State::Loading => "loading the model",
+            State::Unloading => "unloading the model",
             State::On => "on",
             State::InUse => "needed by its owner",
             State::Waking => "waking up",
@@ -44,7 +46,7 @@ impl State {
     }
 
     pub fn usable(self) -> bool {
-        matches!(self, State::Ready | State::Loading | State::On)
+        matches!(self, State::Ready | State::Loading | State::Unloading | State::On)
     }
 }
 
@@ -116,6 +118,7 @@ impl Pc {
             Some(s) => match s.engine.as_str() {
                 "ready" => State::Ready,
                 "starting" => State::Loading,
+                "stopping" => State::Unloading,
                 _ => State::On,
             },
             None if n.waking => State::Waking,
@@ -493,6 +496,7 @@ pub mod tests {
         );
         assert_eq!(Pc::from_server(n.unwrap(), &server(), true).name, "a@home");
         assert_eq!(node(status("ready", true), false, true).state, State::InUse);
+        assert_eq!(node(status("stopping", false), false, true).state, State::Unloading);
         assert_eq!(node(().into(), true, true).state, State::Waking);
         assert_eq!(node(().into(), false, true).state, State::Off);
         assert_eq!(node(().into(), false, false).state, State::Unreachable);

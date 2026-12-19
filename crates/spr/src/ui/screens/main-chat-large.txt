@@ -1,12 +1,13 @@
 
   ◆ Secure Prompt 1.0.0  ·  alice
-  ╭─ Start ────────────────────────────────────────────────────────────────╮ ╭─ ❝ Chat ──────────────────────────────╮
+  ╭─ Session ──────────────────────────────────────────────────────────────╮ ╭─ ❝ Chat ──────────────────────────────╮
   │ Computer and model ─────────────────────────────────────────────────── │ │  You  The login page shows an error … │
   │   ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   1 of 5  │ │  It   The session cookie keeps the o… │
   │   ✦ Model    ▐qwen4▌                                                   │ │  You  Great, now write the release n… │
   │                                                                        │ │  It   They are in CHANGELOG.md, unde… │
   │ Work ───────────────────────────────────────────────────────────────── │ │                                       │
   │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │                                       │
+  │   ⇅ Online   ▐○ Off▌  ▲ On                                             │ │                                       │
   │   ▤ Folder    /home/alice/code/website                                 │ │                                       │
   │                                                                        │ │                                       │
   │ What it may do ─────────────────────────────────────────────────────── │ │                                       │
@@ -17,8 +18,7 @@
   │                                                                        │ │                                       │
   │ ❯ ❝ Chat     ▐→ Resume: Repair the login after a password chan…▌  2 of │ │                                       │
   │                                                                        │ │                                       │
-  │                                                                        │ │                                       │
-  │                                                                        │ │                                       │
+  │              ▐▶ Resume with Claude Code on gaming-pc▌                  │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ │                                       │

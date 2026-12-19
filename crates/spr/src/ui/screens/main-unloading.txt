@@ -1,0 +1,24 @@
+  ◆ Secure Prompt 1.0.0  ·  alice
+  ❯ ▣ PC       ▐◓ gaming-pc▌  ○ office-pc   ■ studio   · attic   × old-laptop
+    ✦ Model    ▐● qwen4▌
+    ❖ Tool     ▐Claude Code▌  opencode   Codex   pi
+    ⇅ Online   ▐○ Off▌  ▲ On
+    ▤ Folder    /home/alice/code/website
+    ◈ Sandbox  ▐✓ On▌  ▲ Off
+    ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected
+    ⊕ Internet ▐○ Off▌  ⊕ On
+    ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌
+    ❝ Chat     ▐+ New▌  → Resume
+
+               ▐▶ Start Claude Code on gaming-pc▌
+
+  ╭─ ▣ PC ───────────────────────────────────────────────────────────────────╮
+  │  Status     ◓ unloading the model, and nobody is using it  through home  │
+  │  Graphics   ━━━━━━────  14 of 24 GB in use   RTX 4090                    │
+  │  Memory     ━━━───────  39 of 127 GB in use  RAM                         │
+  │  Processor  AMD Ryzen 9 0000X, 32 threads, Windows 11                    │
+  ╰──────────────────────────────────────────────────────────────────────────╯
+
+  ◓ Unloading qwen4 on gaming-pc
+
+  Enter to start · ↑↓ move · ←→ change · ? more · q quit

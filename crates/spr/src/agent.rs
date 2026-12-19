@@ -176,8 +176,8 @@ pub fn clean_env() -> Env {
 }
 
 /// Points every kind of model Claude Code knows at the one we have, and turns off
-/// everything that would contact someone else.
-fn claude_env(m: &Model) -> Env {
+/// everything that would contact someone else, or with `online` only what nobody needs.
+fn claude_env(m: &Model, online: bool) -> Env {
     let mut env: Env = [
         ("ANTHROPIC_BASE_URL", m.url.as_str()),
         ("ANTHROPIC_AUTH_TOKEN", &m.key),
@@ -195,6 +195,9 @@ fn claude_env(m: &Model) -> Env {
     ]
     .map(|(n, v)| pair(n, v))
     .into();
+    if online {
+        env.retain(|(n, _)| n != "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC");
+    }
     env.extend(
         [
             "ANTHROPIC_MODEL",
@@ -229,7 +232,8 @@ fn opencode_config(m: &Model) -> Value {
 
 /// Codex' settings, each with its value as JSON, which TOML understands for these kinds.
 /// Everything that would contact OpenAI or GitHub, or stay running afterwards, is off.
-fn codex_settings(m: &Model, approval: Approval) -> Vec<(String, Value)> {
+/// With `online`, it may get plugins and what they need.
+fn codex_settings(m: &Model, approval: Approval, online: bool) -> Vec<(String, Value)> {
     let mut all: Vec<(String, Value)> = [
         ("model", json!(m.name)),
         ("model_provider", json!("home")),
@@ -263,7 +267,9 @@ fn codex_settings(m: &Model, approval: Approval) -> Vec<(String, Value)> {
         "skill_mcp_dependency_install",
         "tool_suggest",
     ];
-    all.extend(OFF.map(|f| (format!("features.{f}"), json!(false))));
+    const DOWNLOADS: [&str; 4] = ["plugins", "remote_plugin", "skill_mcp_dependency_install", "tool_suggest"];
+    let off = OFF.into_iter().filter(|f| !online || !DOWNLOADS.contains(f));
+    all.extend(off.map(|f| (format!("features.{f}"), json!(false))));
     let (policy, sandbox) = match approval {
         Approval::Own => return all,
         Approval::Bypass => ("never", "danger-full-access"),
@@ -351,8 +357,9 @@ fn pi_args(m: &Model) -> Vec<String> {
     ["--provider", "home", "--model", &m.name].map(Into::into).into()
 }
 
-/// Puts pi's settings into a folder of its own, and keeps it from calling its makers.
-fn pi_folder(dir: &Path, m: &Model, search: Option<&str>) -> Result<Env> {
+/// Puts pi's settings into a folder of its own, and unless it is `online` keeps it from calling
+/// its makers.
+fn pi_folder(dir: &Path, m: &Model, search: Option<&str>, online: bool) -> Result<Env> {
     write_json(&dir.join("models.json"), &json!({"providers": {"home": pi_provider(m)}}))?;
     let servers = search.map(pi_search).transpose()?.map_or(json!({}), |web| json!({"web": web}));
     write_json(&dir.join("mcp.json"), &json!({"mcpServers": servers}))?;
@@ -372,7 +379,8 @@ fn pi_folder(dir: &Path, m: &Model, search: Option<&str>) -> Result<Env> {
         pair("PI_CODING_AGENT_DIR", dir),
         // Not where a project's settings want them: they would not be kept, or not encrypted.
         pair("PI_CODING_AGENT_SESSION_DIR", dir.join("sessions")),
-        pair("PI_OFFLINE", "1"),
+        // spr gets new versions of it.
+        pair(if online { "PI_SKIP_VERSION_CHECK" } else { "PI_OFFLINE" }, "1"),
         pair(KEY, &m.key),
     ])
 }
@@ -402,6 +410,11 @@ pub fn opencode_folders(dir: &Path) -> Env {
             .map(|n| pair(&format!("OPENCODE_DISABLE_{n}"), "1")),
     );
     env
+}
+
+/// Lets opencode get language servers and plugins. Sharing chats and updating itself stay off.
+fn opencode_online(env: &mut Env) {
+    env.retain(|(n, _)| n != "OPENCODE_DISABLE_LSP_DOWNLOAD" && n != "OPENCODE_DISABLE_DEFAULT_PLUGINS");
 }
 
 fn write_json(path: &Path, value: &Value) -> Result<()> {
@@ -456,6 +469,8 @@ pub struct Around {
     /// Only these parts of the project can be changed, if there is a choice.
     pub editable: Option<Editable>,
     pub internet: bool,
+    /// The tool itself may use it too, to download what it can be extended with.
+    pub online: bool,
     /// Where web search is found in there.
     pub search: Option<String>,
 }
@@ -588,7 +603,7 @@ pub fn secure(
             claude_trusts(&dir, project)?;
             env.push(pair("CLAUDE_CONFIG_DIR", &dir));
             env.push(pair("CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL", "1"));
-            env.extend(claude_env(m));
+            env.extend(claude_env(m, around.online));
             args = approval.claude_args();
             args.push("--allow-dangerously-skip-permissions".into()); // lets Shift+Tab reach it
             // Agents that it starts do not get the first, but most get the second.
@@ -618,11 +633,14 @@ pub fn secure(
             config["instructions"] = json!([about]);
             write_json(&data.join("config/opencode/opencode.json"), &config)?;
             env.extend(opencode_folders(data));
+            if around.online {
+                opencode_online(&mut env);
+            }
         }
         Tool::Codex => {
             let dir = data.join("codex");
             files::create_dir(&dir)?;
-            let mut settings = codex_settings(m, approval);
+            let mut settings = codex_settings(m, approval, around.online);
             settings.push((format!("projects.{}.trust_level", json!(project)), json!("trusted")));
             if let Some(address) = &around.search {
                 settings.extend(codex_search(address)?);
@@ -631,7 +649,7 @@ pub fn secure(
             files::write(&dir.join("AGENTS.md"), around.told().as_bytes())?;
         }
         Tool::Pi => {
-            env.extend(pi_folder(&data.join("pi"), m, around.search.as_deref())?);
+            env.extend(pi_folder(&data.join("pi"), m, around.search.as_deref(), around.online)?);
             args = pi_args(m);
             args.push("--approve".into()); // trusts the project's settings, as with the others
             args.extend(["--append-system-prompt".into(), around.told()]);
@@ -653,8 +671,15 @@ pub fn kept(path: &Path) -> bool {
 }
 
 /// Without the sandbox: the internet, web search and all files. By default with settings and
-/// history of its own, kept by spr; or with the user's.
-pub fn open(tool: Tool, m: &Model, my_settings: bool, approval: Approval, search: Option<&str>) -> Result<Start> {
+/// history of its own, kept by spr; or with the user's. `online` is for the tool itself.
+pub fn open(
+    tool: Tool,
+    m: &Model,
+    my_settings: bool,
+    approval: Approval,
+    search: Option<&str>,
+    online: bool,
+) -> Result<Start> {
     let mut env = env_without(|n| {
         n.starts_with("ANTHROPIC_")
             || ["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDECODE", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"]
@@ -680,7 +705,7 @@ pub fn open(tool: Tool, m: &Model, my_settings: bool, approval: Approval, search
                 claude_first_run(&dir)?;
                 env.push(pair("CLAUDE_CONFIG_DIR", dir));
             }
-            env.extend(claude_env(m));
+            env.extend(claude_env(m, online));
             if let Some(address) = search {
                 args.extend(claude_search(address)?);
             }
@@ -697,6 +722,9 @@ pub fn open(tool: Tool, m: &Model, my_settings: bool, approval: Approval, search
             if !my_settings {
                 files::create_dir(&dir)?;
                 env.extend(opencode_folders(&dir));
+                if online {
+                    opencode_online(&mut env);
+                }
             }
             if let Some(address) = search {
                 config["mcp"] = opencode_search(address)?;
@@ -704,7 +732,7 @@ pub fn open(tool: Tool, m: &Model, my_settings: bool, approval: Approval, search
             env.push(pair("OPENCODE_CONFIG_CONTENT", config.to_string()));
         }
         Tool::Codex => {
-            let mut settings = codex_settings(m, approval);
+            let mut settings = codex_settings(m, approval, online);
             if let Some(address) = search {
                 settings.extend(codex_search(address)?);
             }
@@ -727,7 +755,7 @@ pub fn open(tool: Tool, m: &Model, my_settings: bool, approval: Approval, search
                 args.extend(["--extension".into(), extension.to_string_lossy().into_owned()]);
                 env.push(pair(KEY, &m.key));
             } else {
-                env.extend(pi_folder(&dir, m, search)?);
+                env.extend(pi_folder(&dir, m, search, online)?);
             }
         }
     }
@@ -768,7 +796,7 @@ mod tests {
     fn secure_mode_hides_the_web_and_names_only_our_model() {
         let dir = files::temp_dir(&std::env::temp_dir(), "spr-test-").unwrap();
         let m = Model { url: "http://127.0.0.1:1".into(), key: "k".into(), name: "qwen4".into(), context: 4096 };
-        let mut around = Around { read_only: false, editable: None, internet: false, search: None };
+        let mut around = Around { read_only: false, editable: None, internet: false, online: false, search: None };
         let start = secure(Tool::Claude, &m, Approval::Auto, &around, "/p".as_ref(), &dir).unwrap();
         let get = |name: &str| start.env.iter().rev().find(|(n, _)| n == name).map(|(_, v)| v.to_str().unwrap());
         assert_eq!(get("ANTHROPIC_BASE_URL"), Some("http://127.0.0.1:1"));
@@ -792,6 +820,7 @@ mod tests {
             read_only: false,
             editable: Some(Editable::default()),
             internet: true,
+            online: false,
             search: Some("http://127.0.0.1:1/k".into()),
         };
         let start = secure(Tool::Claude, &m, Approval::Bypass, &around, "/p".as_ref(), &dir).unwrap();
@@ -822,6 +851,21 @@ mod tests {
         let start = secure(Tool::Pi, &m, Approval::Bypass, &around, "/p".as_ref(), &dir).unwrap();
         let get = |name: &str| start.env.iter().rev().find(|(n, _)| n == name).map(|(_, v)| v.to_str().unwrap());
         assert_eq!((get("SPR_KEY"), get("PI_OFFLINE")), (Some("k"), Some("1")));
+        // Only if the user says so do the tools themselves go online, and never to update or share.
+        around.online = true;
+        let names = |tool| -> Vec<String> {
+            let start = secure(tool, &m, Approval::Bypass, &around, "/p".as_ref(), &dir).unwrap();
+            start.env.iter().map(|(n, _)| n.to_string_lossy().into_owned()).collect()
+        };
+        let has = |tool, name: &str| names(tool).iter().any(|n| n == name);
+        assert!(!has(Tool::Pi, "PI_OFFLINE") && has(Tool::Pi, "PI_SKIP_VERSION_CHECK"));
+        assert!(!has(Tool::Opencode, "OPENCODE_DISABLE_LSP_DOWNLOAD") && has(Tool::Opencode, "OPENCODE_DISABLE_SHARE"));
+        assert!(
+            !has(Tool::Claude, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC") && has(Tool::Claude, "DISABLE_TELEMETRY")
+        );
+        names(Tool::Codex);
+        let config = std::fs::read_to_string(dir.join("codex/config.toml")).unwrap();
+        assert!(!config.contains("features.plugins") && config.contains("analytics.enabled = false"));
         assert_eq!(get("PI_CODING_AGENT_DIR"), dir.join("pi").to_str());
         assert_eq!(start.args[..5], ["--provider", "home", "--model", "qwen4", "--approve"]);
         assert_eq!(start.args[start.args.len() - 2..], ["--exclude-tools", "edit,write"]);

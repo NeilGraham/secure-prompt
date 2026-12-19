@@ -4,21 +4,21 @@
     ✦ Model    ▐qwen4▌
   Work ───────────────────────────────────────────────────────────────────────
     ❖ Tool     ▐Claude Code▌  opencode   Codex   pi
+    ⇅ Online   ▐○ Off▌  ▲ On
     ▤ Folder    /home/alice/code/website
   What it may do ─────────────────────────────────────────────────────────────
     ◈ Sandbox   ✓ On  ▐▲ Off▌
     ◇ Settings ▐Separate▌  My own
   ❯ ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌
-
     ❝ Chat     ▐+ New▌  → Resume
 
+               ▐▶ Start Claude Code on gaming-pc▌
   ╭─ ⚑ Approval ─────────────────────────────────────────────────────────────╮
   │  It never asks, and can change or delete any of your files.              │
   │                                                                          │
   │                                                                          │
   │                                                                          │
   ╰──────────────────────────────────────────────────────────────────────────╯
-
   ▶ Claude Code will run on gaming-pc without a sandbox.
 
   Enter to start · ↑↓ move · ←→ change · ? more · q quit

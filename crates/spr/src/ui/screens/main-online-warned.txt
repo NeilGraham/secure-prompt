@@ -1,0 +1,24 @@
+  ◆ Secure Prompt 1.0.0  ·  alice
+    ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   × old-laptop
+    ✦ Model    ▐qwen4▌
+    ❖ Tool     ▐Claude Code▌  opencode   Codex   pi
+  ❯ ⇅ Online    ○ Off  ▐▲ On▌
+    ▤ Folder    /home/alice/code/website
+    ◈ Sandbox  ▐✓ On▌  ▲ Off
+    ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected
+    ⊕ Internet  ○ Off  ▐⊕ On▌
+    ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌
+    ❝ Chat     ▐+ New▌  → Resume
+
+               ▐▶ Start Claude Code on gaming-pc▌
+
+  ╭─ ⇅ Online ───────────────────────────────────────────────────────────────╮
+  │  Not recommended: Claude Code can now contact Anthropic by itself.       │
+  │  Its commands have the same network, so Internet is on too, and your     │
+  │  other files are hidden.                                                 │
+  │                                                                          │
+  ╰──────────────────────────────────────────────────────────────────────────╯
+
+  ▶ Claude Code will run on gaming-pc in a sandbox with internet.
+
+  Enter to start · ↑↓ move · ←→ change · ? more · q quit

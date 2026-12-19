@@ -13,6 +13,7 @@ use tokio::time::timeout;
 
 pub async fn report_for_ever(gateway: Arc<Gateway>, server: Client) {
     let mut trouble = String::new();
+    let mut engine = gateway.engine.changes();
     loop {
         let result = timeout(Duration::from_secs(15), report(&gateway, &server)).await;
         let now = match result {
@@ -24,7 +25,11 @@ pub async fn report_for_ever(gateway: Arc<Gateway>, server: Client) {
             log(&format!("report: {now}")); // once, not every ten seconds
         }
         trouble = now;
-        tokio::time::sleep(REPORT_EVERY).await;
+        // That a model is being loaded or unloaded is told at once.
+        tokio::select! {
+            () = tokio::time::sleep(REPORT_EVERY) => {}
+            _ = engine.changed() => {}
+        }
     }
 }
 

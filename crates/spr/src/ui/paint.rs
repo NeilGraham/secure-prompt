@@ -97,7 +97,10 @@ pub struct Symbols {
     /// Asks, edits, plans, checks itself, never asks.
     pub approvals: [&'static str; 5],
     /// For the rows of the main page, with the space after it.
-    pub icons: [&'static str; 12],
+    pub icons: [&'static str; 16],
+    /// The model stays in memory for a while, or leaves it.
+    pub keep: &'static str,
+    pub unload: &'static str,
 }
 
 const UNICODE: Symbols = Symbols {
@@ -133,7 +136,9 @@ const UNICODE: Symbols = Symbols {
     web: "⊕",
     into: "›",
     approvals: ["?", "✎", "≡", "↻", "»"],
-    icons: ["▣ ", "✦ ", "◧ ", "≋ ", "❖ ", "▤ ", "◈ ", "✎ ", "⊕ ", "◇ ", "⚑ ", "❝ "],
+    icons: ["▣ ", "✦ ", "◧ ", "≋ ", "❖ ", "▤ ", "◈ ", "✎ ", "⊕ ", "◇ ", "⚑ ", "❝ ", "⊞ ", "⇅ ", "◷ ", "  "],
+    keep: "●",
+    unload: "▼",
 };
 
 const ASCII: Symbols = Symbols {
@@ -169,7 +174,9 @@ const ASCII: Symbols = Symbols {
     web: "",
     into: "/",
     approvals: ["", "", "", "", ""],
-    icons: [""; 12],
+    icons: [""; 16],
+    keep: "",
+    unload: "",
 };
 
 impl Look {

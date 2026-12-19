@@ -1,0 +1,5 @@
+{
+  "pi": [
+    { "name": "look only", "about": "It reads and searches, and cannot run or change anything.", "args": ["--tools", "read,grep,find,ls"] }
+  ]
+}

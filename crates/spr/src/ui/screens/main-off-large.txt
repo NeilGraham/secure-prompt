@@ -1,23 +1,23 @@
 
   ◆ Secure Prompt 1.0.0  ·  alice
-  ╭─ Start ────────────────────────────────────────────────────────────────╮ ╭─ ▣ PC ────────────────────────────────╮
+  ╭─ Session ──────────────────────────────────────────────────────────────╮ ╭─ ▣ PC ────────────────────────────────╮
   │ Computer and model ─────────────────────────────────────────────────── │ │  Status                               │
   │ ❯ ▣ PC        ○ office-pc   ■ studio  ▐· attic▌  × old-laptop   4 of 5 │ │    · off; it will be woken when you   │
   │                                                                        │ │    start  through home                │
   │ Work ───────────────────────────────────────────────────────────────── │ │  Graphics                             │
   │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │    known when it is on                │
-  │   ▤ Folder    /home/alice/code/website                                 │ │  Memory                               │
-  │                                                                        │ │    known when it is on                │
-  │ What it may do ─────────────────────────────────────────────────────── │ │  Processor                            │
-  │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │    known when it is on                │
+  │   ⇅ Online   ▐○ Off▌  ▲ On                                             │ │  Memory                               │
+  │   ▤ Folder    /home/alice/code/website                                 │ │    known when it is on                │
+  │                                                                        │ │  Processor                            │
+  │ What it may do ─────────────────────────────────────────────────────── │ │    known when it is on                │
+  │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │                                       │
   │   ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected                   │ │                                       │
   │   ⊕ Internet ▐○ Off▌  ⊕ On                                             │ │                                       │
   │   ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌  │ │                                       │
   │                                                                        │ │                                       │
   │   ❝ Chat     ▐+ New▌  → Resume                                         │ │                                       │
   │                                                                        │ │                                       │
-  │                                                                        │ │                                       │
-  │                                                                        │ │                                       │
+  │              ▐▶ Start Claude Code on attic▌                            │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ │                                       │

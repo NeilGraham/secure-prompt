@@ -1,21 +1,21 @@
   ◆ Secure Prompt 1.0.0  ·  alice
-  Computer and model ─────────────────────────────────────────────────────────
     ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   × old-laptop
   ❯ ✦ Model     ● qwen4  ▐× deepseek▌  small     Enter  to compare
-  Work ───────────────────────────────────────────────────────────────────────
     ❖ Tool     ▐Claude Code▌  opencode   Codex   pi
+    ⇅ Online   ▐○ Off▌  ▲ On
     ▤ Folder    /home/alice/code/website
-  What it may do ─────────────────────────────────────────────────────────────
     ◈ Sandbox  ▐✓ On▌  ▲ Off
     ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected
     ⊕ Internet ▐○ Off▌  ⊕ On
     ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌
-
     ❝ Chat     ▐+ New▌  → Resume
+
+               ▐▶ Start Claude Code on gaming-pc▌
 
   ╭─ ✦ Model ────────────────────────────────────────────────────────────────╮
   │  Name       deepseek                                                     │
-  │  Size       260 GB, writes 60 tok/s                                      │
+  │  On disk    260 GB                                                       │
+  │  Writes     60 tok/s                                                     │
   │  Memory     × would fill 20 of 24 GB graphics memory; the limit is 50%   │
   │  Good at    Hard problems.                                               │
   ╰──────────────────────────────────────────────────────────────────────────╯

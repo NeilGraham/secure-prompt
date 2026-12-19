@@ -6,7 +6,10 @@
   would go over it are grey: they can be looked at and not started.
 - **Edits: Selected** lets you choose which files and folders the agent can change, down to single files in nested folders. The sandbox enforces it. As a command: `--edit` and `--keep`.
 - **A new main menu:** choices in groups with symbols, the chosen ones highlighted. It uses the whole window: a tall one shows every fact on a line of its own and what the PC has in use, with what the chosen model would add; a wide one has the explanations beside the choices. Rows that open a list say so, and Enter opens it, also the list of chats.
-- **After a session** spr asks whether to keep the model loaded for the next one, and how long, or to unload it now. `spr keep` sets it once for all. `u` in the menu, or `spr unload PC`, unloads what nobody uses.
+- **After a session** the menu asks whether to unload the model or keep it loaded for the next one, and how long. `spr keep` sets it once for all. `u` in the menu, or `spr unload PC`, unloads what nobody uses. A PC that does so shows as *unloading*.
+- **A Start button** is the last row of the menu. After choosing a chat to resume, one more Enter starts it.
+- **Online** lets the tool itself use the internet, to download extensions, plugins and language servers. It is off at every start, and not recommended for Claude Code and Codex.
+- **Setups** start a tool in another way: pi with codemode, or your own from `setups.json`.
 - When no model was chosen yet, the menu proposes the first one that fits.
 
 **Update everything together:** the server, the model PCs and every computer with `spr`. With an older server or model PC, the menu does not know what is loaded.

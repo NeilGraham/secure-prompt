@@ -16,6 +16,7 @@ use crate::{
     config, doctor, pcs, run,
     sandbox::{self, Problem},
     server::{self, Server},
+    setups,
     ssh::Ssh,
     tools::{self, Installed, Release},
     vault::WrongPassword,
@@ -50,7 +51,8 @@ enum Event {
     Installed(Result<Installed>),
     Updated(Result<Vec<String>>),
     Woken(Result<Pc>),
-    Unloaded(Result<String>),
+    /// What became of the model on a PC, in words, and whether it is being unloaded.
+    Kept(Result<(String, bool)>),
     Chats(Result<Vec<Found>>),
     /// The terminal is gone, or the system shuts down.
     #[cfg_attr(windows, allow(dead_code))]
@@ -108,6 +110,9 @@ pub async fn menu() -> Result<i32> {
     app.servers = if account::exists() { logins } else { vec![] };
     app.selections = config::selections();
     app.set_folder(app.folder.clone()); // with what was chosen for it
+    if let Err(e) = setups::of(app.tool) {
+        app.note = Some((false, format!("Your own setups cannot be used: {e:#}")));
+    }
     let mut menu = Menu {
         app,
         tell,
@@ -177,6 +182,15 @@ impl Menu {
             let wanted = match event::read()? {
                 TermEvent::Key(k) if k.kind == KeyEventKind::Release => None,
                 TermEvent::Key(k) if k.modifiers.contains(KeyModifiers::CONTROL) => match k.code {
+                    // Often pressed once too often to end the tool.
+                    KeyCode::Char('c' | 'd') if self.app.after.is_some() => {
+                        self.app.say(
+                            false,
+                            "Ctrl+C does not end this. Choose what becomes of the model, or press q to quit.",
+                        );
+                        self.app.row = app::Row::After;
+                        None
+                    }
                     KeyCode::Char('c' | 'd') => return Ok(Then::Quit(130)),
                     KeyCode::Char('r') => {
                         self.app.toggle_reveal();
@@ -285,7 +299,12 @@ impl Menu {
                     Event::Changed(changed.unwrap_or_else(|e| Err(anyhow!(e))))
                 });
             }
+            Do::Online => {
+                self.app.set_online(true);
+                self.app.page = Page::Main;
+            }
             Do::Start => {
+                self.app.end_after();
                 self.goal = Goal::Start;
                 return self.next();
             }
@@ -307,12 +326,16 @@ impl Menu {
             }
             Do::Unload => {
                 let pc = self.app.chosen()?.clone();
-                let names = pc.loaded.iter().map(|l| l.name.clone()).collect::<Vec<_>>().join(", ");
-                self.app.busy(format!("Unloading {names} on {}", pc.name), "", true);
-                self.work(async move {
-                    let kept = pcs::keep(&pc, &Ssh::default(), 0).await;
-                    Event::Unloaded(kept.map(|k| pcs::kept_words(&pc.name, &names, 0, &k)))
-                });
+                self.app.end_after();
+                self.keep(pc, "the model", 0);
+            }
+            Do::Keep(after) => {
+                if after.minutes > 0 {
+                    self.app.keep_minutes = after.minutes;
+                    self.remember();
+                }
+                let pc = self.app.pcs.iter().flatten().find(|p| p.name == after.pc)?.clone();
+                self.keep(pc, &after.model, after.minutes);
             }
             Do::Update => {
                 self.app.busy("Looking for newer versions", "", true);
@@ -320,6 +343,23 @@ impl Menu {
             }
         }
         None
+    }
+
+    /// Tells a PC how long its model stays, beside whatever else goes on.
+    fn keep(&mut self, pc: Pc, model: &str, minutes: u32) {
+        let names = pc.loaded.iter().map(|l| l.name.clone()).collect::<Vec<_>>().join(", ");
+        let names = if names.is_empty() { model.into() } else { names };
+        if minutes == 0 {
+            self.app.start_unloading(&pc.name, names.clone());
+        }
+        let tell = self.tell.clone();
+        tokio::spawn(async move {
+            let kept = tokio::time::timeout(Duration::from_secs(20), pcs::keep(&pc, &Ssh::default(), minutes)).await;
+            let kept = kept.unwrap_or_else(|_| Err(anyhow!("{} did not answer", pc.name)));
+            let _ = tell.send(Event::Kept(
+                kept.map(|k| (pcs::kept_words(&pc.name, &names, minutes, &k), minutes == 0 && !k.others)),
+            ));
+        });
     }
 
     /// Uses the invite, with the password known.
@@ -515,12 +555,19 @@ impl Menu {
                 self.app.page = Page::Chats { typed: Field::default(), at: 0, here: false, preview: false };
             }
             Event::Chats(Err(e)) => self.failed("Your chats could not be read", e),
-            Event::Unloaded(result) => {
-                match result {
-                    Ok(words) => self.app.say(true, words),
-                    Err(e) => self.app.say(false, format!("{e:#}")),
+            Event::Kept(result) => {
+                let unloading = matches!(result, Ok((_, true)));
+                if !unloading {
+                    self.app.unloading = None;
+                    self.app.note = Some(match result {
+                        Ok((words, _)) => (true, words),
+                        Err(e) => (false, format!("{e:#}")),
+                    });
                 }
-                self.watch_pcs(); // so that it shows at once
+                if let Some(watch) = self.watch.take() {
+                    watch.abort();
+                }
+                self.watch_pcs_soon(if unloading { 45 } else { 2 });
             }
             Event::Woken(Ok(pc)) => {
                 if let Some(known) = self.app.pcs.iter_mut().flatten().find(|p| p.name == pc.name) {
@@ -555,6 +602,11 @@ impl Menu {
 
     /// Looks at the PCs now and then, as long as the menu is there.
     fn watch_pcs(&mut self) {
+        self.watch_pcs_soon(0);
+    }
+
+    /// The same, the first few times every second.
+    fn watch_pcs_soon(&mut self, mut soon: u32) {
         if self.watch.is_some() {
             return;
         }
@@ -566,7 +618,8 @@ impl Menu {
                 if tell.send(Event::Pcs(pcs, trouble)).is_err() {
                     return;
                 }
-                tokio::time::sleep(LOOK_EVERY).await;
+                tokio::time::sleep(if soon > 0 { Duration::from_secs(1) } else { LOOK_EVERY }).await;
+                soon = soon.saturating_sub(1);
             }
         });
         self.watch = Some(watch.abort_handle());
@@ -596,6 +649,7 @@ impl Menu {
         self.remember();
         let options = self.app.options();
         let (tool, secure) = (options.tool, options.mode.sandboxed());
+        let (pc, model) = (options.pc.clone().unwrap_or_default(), options.model.clone());
         let result = run::run(options, Ssh::default(), self.account.clone()).await;
         self.app.chat = Picked::Last; // what one wants after coming back, most of the time
         match result {
@@ -603,7 +657,11 @@ impl Menu {
                 self.app.say(true, format!("{} has ended. Your chat is stored encrypted.", tool.title()))
             }
             Ok(_) => self.app.say(true, format!("{} has ended.", tool.title())),
-            Err(e) => self.failed(&format!("{} could not be started", tool.title()), e),
+            Err(e) => return self.failed(&format!("{} could not be started", tool.title()), e),
+        }
+        self.app.row = app::Row::Start;
+        if self.app.ask_after {
+            self.app.ask_after_session(tool, pc, model.unwrap_or("the model".into()));
         }
     }
 }

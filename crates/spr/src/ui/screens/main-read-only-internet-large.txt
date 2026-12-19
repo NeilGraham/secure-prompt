@@ -1,12 +1,13 @@
 
   ◆ Secure Prompt 1.0.0  ·  alice
-  ╭─ Start ────────────────────────────────────────────────────────────────╮ ╭─ ◈ Sandbox ───────────────────────────╮
+  ╭─ Session ──────────────────────────────────────────────────────────────╮ ╭─ ◈ Sandbox ───────────────────────────╮
   │ Computer and model ─────────────────────────────────────────────────── │ │  Protects this computer from          │
   │   ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   1 of 5  │ │  mistakes: it gets only what the next │
   │   ✦ Model    ▐qwen4▌                                                   │ │  rows allow.                          │
   │                                                                        │ │                                       │
   │ Work ───────────────────────────────────────────────────────────────── │ │                                       │
   │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │                                       │
+  │   ⇅ Online   ▐○ Off▌  ▲ On                                             │ │                                       │
   │   ▤ Folder    /home/alice/code/website                                 │ │                                       │
   │                                                                        │ │                                       │
   │ What it may do ─────────────────────────────────────────────────────── │ │                                       │
@@ -17,8 +18,7 @@
   │                                                                        │ │                                       │
   │   ❝ Chat     ▐+ New▌  → Resume                                         │ │                                       │
   │                                                                        │ │                                       │
-  │                                                                        │ │                                       │
-  │                                                                        │ │                                       │
+  │              ▐▶ Start Claude Code on gaming-pc▌                        │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ │                                       │

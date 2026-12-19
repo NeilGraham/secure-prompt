@@ -79,6 +79,11 @@ impl Tool {
         }
     }
 
+    /// Whether it is made to work with its maker's servers, and contacts them when it can.
+    pub fn calls_its_maker(self) -> bool {
+        matches!(self, Tool::Claude | Tool::Codex)
+    }
+
     /// Where it is downloaded from.
     pub fn source(self) -> &'static str {
         match self {

@@ -1,18 +1,18 @@
   ◆ Secure Prompt 1.0.0  ·  alice
-  Computer and model ─────────────────────────────────────────────────────────
     ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   × old-laptop
     ✦ Model    ▐qwen4▌
     ◧ Quant    ▐Q3_XXS▌  Q4_XS
   ❯ ≋ Context   64K   96K  ▐128K▌  192K   256K
-  Work ───────────────────────────────────────────────────────────────────────
     ❖ Tool     ▐Claude Code▌  opencode   Codex   pi
+    ⇅ Online   ▐○ Off▌  ▲ On
     ▤ Folder    /home/alice/code/website
-  What it may do ─────────────────────────────────────────────────────────────
     ◈ Sandbox  ▐✓ On▌  ▲ Off
     ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected
     ⊕ Internet ▐○ Off▌  ⊕ On
     ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌
     ❝ Chat     ▐+ New▌  → Resume
+
+               ▐▶ Start Claude Code on gaming-pc▌
   ╭─ ≋ Context ──────────────────────────────────────────────────────────────╮
   │  How much it can keep in mind: your chat, and the files it has read.     │
   │  When full  110 tok/s; reading it all again takes 52 s                   │

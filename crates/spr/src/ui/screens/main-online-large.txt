@@ -1,0 +1,40 @@
+
+  ◆ Secure Prompt 1.0.0  ·  alice
+  ╭─ Session ──────────────────────────────────────────────────────────────╮ ╭─ ⇅ Online ────────────────────────────╮
+  │ Computer and model ─────────────────────────────────────────────────── │ │  pi can download extensions, skills   │
+  │   ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   1 of 5  │ │  and themes. Those from npm need npm  │
+  │   ✦ Model    ▐qwen4▌                                                   │ │  on this computer.                    │
+  │                                                                        │ │  Its commands have the same network,  │
+  │ Work ───────────────────────────────────────────────────────────────── │ │  so Internet is on too, and your      │
+  │   ❖ Tool      Claude Code   opencode   Codex  ▐pi▌                     │ │  other files are hidden.              │
+  │   ⊞ Setup     Standard  ▐Codemode▌                                     │ │                                       │
+  │ ❯ ⇅ Online    ○ Off  ▐⊕ On▌                                            │ │                                       │
+  │   ▤ Folder    /home/alice/code/website                                 │ │                                       │
+  │                                                                        │ │                                       │
+  │ What it may do ─────────────────────────────────────────────────────── │ │                                       │
+  │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │                                       │
+  │   ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected                   │ │                                       │
+  │   ⊕ Internet  ○ Off  ▐⊕ On▌                                            │ │                                       │
+  │   ⚑ Approval ▐» Bypass▌                                                │ │                                       │
+  │                                                                        │ │                                       │
+  │   ❝ Chat     ▐+ New▌  → Resume                                         │ │                                       │
+  │                                                                        │ │                                       │
+  │              ▐▶ Start pi on gaming-pc▌                                 │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ ╰───────────────────────────────────────╯
+  │                                                                        │ ╭─ ▣ gaming-pc now ─────────────────────╮
+  │                                                                        │ │  Graphics                             │
+  │                                                                        │ │    ━━━━━━━━━━━━━━━━━━━──────────────  │
+  │                                                                        │ │    14 of 24 GB in use                 │
+  │                                                                        │ │  Memory                               │
+  │                                                                        │ │    ━━━━━━━━━━───────────────────────  │
+  │                                                                        │ │    39 of 127 GB in use                │
+  │                                                                        │ │  Loaded                               │
+  │                                                                        │ │    nothing                            │
+  ╰────────────────────────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯
+
+  ▶ pi will run on gaming-pc in a sandbox with internet.
+
+  Enter to start · ↑↓ move · ←→ change · ? more · q quit

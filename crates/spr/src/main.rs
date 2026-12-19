@@ -17,6 +17,7 @@ mod sandbox;
 mod search;
 mod server;
 mod session;
+mod setups;
 mod ssh;
 mod term;
 mod tools;
@@ -84,6 +85,11 @@ Options of spr run (without any: in the sandbox, no internet, encrypted history)
                                 that is in it; can be given several times
   --keep PATH                   it cannot change this one; also inside one given with --edit
   --internet                    it can reach public websites; it sees no files of yours but the folder
+  --online                      the tool itself may use the internet too, to download extensions,
+                                plugins and language servers; this includes --internet. Not
+                                recommended for claude and codex: they contact their makers
+  --setup NAME                  start the tool in another way: pi has codemode; your own go in
+                                setups.json
   --no-sandbox                  internet, all your files, and its chats are not encrypted
   --no-sandbox --my-settings    the same with your own settings, plugins and history
   --ssh HOST [--mac MAC]        a PC you have an SSH login to, without an invite
@@ -291,7 +297,10 @@ fn finish(args: Arguments) -> Result<()> {
 
 fn run_options(args: &mut Arguments, extra: Vec<String>) -> Result<(Options, Ssh)> {
     let my_settings = args.contains("--my-settings");
-    let (read_only, internet) = (args.contains("--read-only"), args.contains("--internet"));
+    let (read_only, online) = (args.contains("--read-only"), args.contains("--online"));
+    let internet = args.contains("--internet") || online;
+    let ask = !args.contains("--no-ask");
+    let setup = args.opt_value_from_str("--setup")?.unwrap_or_default();
     let mode = match args.contains("--no-sandbox") {
         true if read_only => bail!("--read-only needs the sandbox"),
         true => Mode::Open { my_settings },
@@ -335,6 +344,9 @@ fn run_options(args: &mut Arguments, extra: Vec<String>) -> Result<(Options, Ssh
             dir,
             editable,
             chat,
+            online,
+            setup,
+            ask,
             extra,
         },
         ssh,
@@ -463,6 +475,9 @@ mod tests {
             parse("claude --read-only --internet").unwrap().mode,
             Mode::Sandbox { read_only: true, internet: true }
         );
+        let o = parse("pi --online --setup codemode").unwrap();
+        assert_eq!((o.mode, o.online), (Mode::Sandbox { read_only: false, internet: true }, true));
+        assert_eq!((o.setup.as_str(), o.ask), ("codemode", true));
         let e = parse("claude --edit src --keep src/ui").unwrap().editable.unwrap();
         assert_eq!(e.words(9), "src; but not src/ui");
         assert_eq!(parse("claude").unwrap().editable, None);

@@ -1,0 +1,40 @@
+
+  ◆ Secure Prompt 1.0.0  ·  alice
+  ╭─ Session ──────────────────────────────────────────────────────────────╮ ╭─ ◷ Model ─────────────────────────────╮
+  │ ✓ pi has ended. qwen4 is still loaded on gaming-pc:                    │ │  gaming-pc gives its memory back now, │
+  │ ❯ ◷ Model    ▐▼ Unload now▌  ● Keep 5 min   15 min   30 min   1 of 6   │ │  unless someone else uses the model.  │
+  │                                                                        │ │  The next session loads it again      │
+  │ Computer and model ─────────────────────────────────────────────────── │ │  first.                               │
+  │   ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   1 of 5  │ │                                       │
+  │   ✦ Model    ▐● qwen4▌                                                 │ │                                       │
+  │                                                                        │ │                                       │
+  │ Work ───────────────────────────────────────────────────────────────── │ │                                       │
+  │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │                                       │
+  │   ⇅ Online   ▐○ Off▌  ▲ On                                             │ │                                       │
+  │   ▤ Folder    /home/alice/code/website                                 │ │                                       │
+  │                                                                        │ │                                       │
+  │ What it may do ─────────────────────────────────────────────────────── │ │                                       │
+  │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │                                       │
+  │   ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected                   │ │                                       │
+  │   ⊕ Internet ▐○ Off▌  ⊕ On                                             │ │                                       │
+  │   ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌  │ │                                       │
+  │                                                                        │ │                                       │
+  │   ❝ Chat     ▐+ New▌  → Resume                                         │ │                                       │
+  │                                                                        │ │                                       │
+  │              ▐▶ Start Claude Code on gaming-pc▌                        │ │                                       │
+  │                                                                        │ │                                       │
+  │                                                                        │ ╰───────────────────────────────────────╯
+  │                                                                        │ ╭─ ▣ gaming-pc now ─────────────────────╮
+  │                                                                        │ │  Graphics                             │
+  │                                                                        │ │    ━━━━━━━━━━━━━━━━━━━──────────────  │
+  │                                                                        │ │    14 of 24 GB in use                 │
+  │                                                                        │ │  Memory                               │
+  │                                                                        │ │    ━━━━━━━━━━───────────────────────  │
+  │                                                                        │ │    39 of 127 GB in use                │
+  │                                                                        │ │  Loaded                               │
+  │                                                                        │ │    ● qwen4 (idle)  u unloads          │
+  ╰────────────────────────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯
+
+  ▶ Claude Code will run on gaming-pc in a sandbox without internet.
+
+  Enter to confirm · ←→ keep or unload · Esc keep it · ? more · q quit

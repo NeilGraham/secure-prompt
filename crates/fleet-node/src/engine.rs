@@ -94,6 +94,11 @@ impl Engine {
         *self.state.borrow()
     }
 
+    /// To wait for the next change of the state.
+    pub fn changes(&self) -> watch::Receiver<State> {
+        self.state.subscribe()
+    }
+
     /// Changes the state if it is one of `from`; tells whether it did.
     fn change(&self, from: &[State], to: State) -> bool {
         self.state.send_if_modified(|s| {

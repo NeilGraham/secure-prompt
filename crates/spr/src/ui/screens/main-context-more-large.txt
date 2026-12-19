@@ -1,6 +1,6 @@
 
   ◆ Secure Prompt 1.0.0  ·  alice
-  ╭─ Start ────────────────────────────────────────────────────────────────╮ ╭─ ≋ Context ───────────────────────────╮
+  ╭─ Session ──────────────────────────────────────────────────────────────╮ ╭─ ≋ Context ───────────────────────────╮
   │ Computer and model ─────────────────────────────────────────────────── │ │  How much it can keep in mind: your   │
   │   ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   1 of 5  │ │  chat, and the files it has read.     │
   │   ✦ Model    ▐qwen4▌                                                   │ │  When full                            │
@@ -9,8 +9,9 @@
   │                                                                        │ │  Graphics                             │
   │ Work ───────────────────────────────────────────────────────────────── │ │    about 21.7 of 24 GB                │
   │   ❖ Tool     ▐Claude Code▌  opencode   Codex   pi                      │ │  Speed                                │
-  │   ▤ Folder    /home/alice/code/website                                 │ │    ▇▇ ▆▆ ▆▆ ▄▄ ▃▃  best up to 128K;   │
-  │                                                                        │ │    slower than half after that        │
+  │   ⇅ Online   ▐○ Off▌  ▲ On                                             │ │    ▇▇ ▆▆ ▆▆ ▄▄ ▃▃  best up to 128K;   │
+  │   ▤ Folder    /home/alice/code/website                                 │ │    slower than half after that        │
+  │                                                                        │ │                                       │
   │ What it may do ─────────────────────────────────────────────────────── │ │                                       │
   │   ◈ Sandbox  ▐✓ On▌  ▲ Off                                             │ │                                       │
   │   ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected                   │ │                                       │
@@ -19,8 +20,7 @@
   │                                                                        │ │                                       │
   │   ❝ Chat     ▐+ New▌  → Resume                                         │ │                                       │
   │                                                                        │ │                                       │
-  │                                                                        │ │                                       │
-  │                                                                        │ │                                       │
+  │              ▐▶ Start Claude Code on gaming-pc▌                        │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ │                                       │
   │                                                                        │ ╰───────────────────────────────────────╯

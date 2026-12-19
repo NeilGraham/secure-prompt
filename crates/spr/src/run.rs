@@ -13,6 +13,7 @@ use crate::{
     proxy::Proxy,
     sandbox, search,
     session::{Session, seal_leftovers},
+    setups,
     ssh::Ssh,
     term,
     tools::{Installed, Tool},
@@ -62,6 +63,12 @@ pub struct Options {
     /// Which parts of it can be changed, in the sandbox and without `read_only`; none: all.
     pub editable: Option<Editable>,
     pub chat: Chat,
+    /// The tool itself may use the internet, where it has any.
+    pub online: bool,
+    /// How to start the tool, as `setups` names it; empty for the standard.
+    pub setup: String,
+    /// Ask afterwards whether the model stays loaded. The menu does that itself.
+    pub ask: bool,
     /// Arguments for the agent itself.
     pub extra: Vec<String>,
 }
@@ -114,6 +121,7 @@ pub async fn run(o: Options, ssh: Ssh, account: Option<Arc<Account>>) -> Result<
             a.name()
         );
     }
+    setups::args(o.tool, &o.setup)?; // before anything is woken or loaded
     let secure = o.mode.sandboxed();
     let (direct, logins) = (config::direct()?, config::logins()?);
     let over_ssh = o.ssh.clone().or_else(|| {
@@ -181,17 +189,19 @@ pub async fn run(o: Options, ssh: Ssh, account: Option<Arc<Account>>) -> Result<
         (None, Mode::Sandbox { .. }) => bail!("the sandbox needs the encrypted history"),
         (_, Mode::Open { my_settings }) => run_open(&o, my_settings, proxy.clone(), model, &program).await,
     };
-    afterwards(&pc, &ssh, o.tool, &used).await; // before the way there is closed
+    afterwards(&pc, &ssh, &o, &used).await; // before the way there is closed
     proxy.close().await;
     result
 }
 
 /// Whether the model stays loaded after the session, as asked or as set.
-async fn afterwards(pc: &pcs::Pc, ssh: &Ssh, tool: Tool, model: &str) {
+async fn afterwards(pc: &pcs::Pc, ssh: &Ssh, o: &Options, model: &str) {
     let mut minutes = config::keep_minutes();
-    if config::ask_after()
+    if config::ask_after() && !o.ask {
+        minutes = config::keep_at_least(minutes); // until the menu has the answer
+    } else if config::ask_after()
         && term::interactive()
-        && let Some(chosen) = term::ask_keep(tool.title(), model, &pc.name, minutes)
+        && let Some(chosen) = term::ask_keep(o.tool.title(), model, &pc.name, minutes)
     {
         if chosen > 0 && chosen != minutes {
             config::remember(&config::Last { keep_minutes: Some(chosen), ..config::last() });
@@ -231,7 +241,8 @@ async fn run_secure(o: &Options, a: &Account, proxy: Arc<Proxy>, mut model: Mode
         model.url = format!("http://127.0.0.1:{port}");
         let server = tokio::spawn(http::serve(listener, None, move |req, _| proxy.clone().answer(req)));
         let search = search.map(|s| s.replace("{url}", &model.url));
-        let around = agent::Around { read_only, editable: editable.cloned(), internet, search };
+        let around =
+            agent::Around { read_only, editable: editable.cloned(), internet, online: o.online && internet, search };
         let start = agent::secure(o.tool, &model, approval(o), &around, &o.dir, &session.data())?;
         let mut env = start.env;
         let program_dir = program.parent().context("program folder")?;
@@ -239,7 +250,7 @@ async fn run_secure(o: &Options, a: &Account, proxy: Arc<Proxy>, mut model: Mode
         let mut job = sandbox::Job {
             program,
             program_dir,
-            args: [start.args, o.chat.args(o.tool), o.extra.clone()].concat(),
+            args: [start.args, o.chat.args(o.tool), setups::args(o.tool, &o.setup)?, o.extra.clone()].concat(),
             project: &o.dir,
             read_only,
             editable,
@@ -254,6 +265,9 @@ async fn run_secure(o: &Options, a: &Account, proxy: Arc<Proxy>, mut model: Mode
             None => "can change only this folder".into(),
         };
         eprintln!("SANDBOX: {} {can}, and {edits}.", o.tool.title());
+        if o.online {
+            eprintln!("{} itself may use the internet too, to download what it can be extended with.", o.tool.title());
+        }
         if let Some(e) = editable {
             for path in e.parts(&sandbox::real(&o.dir))?.1 {
                 eprintln!("{path} is not there any more, so your choice for it does not count.");
@@ -287,7 +301,7 @@ async fn run_open(o: &Options, my_settings: bool, proxy: Arc<Proxy>, mut model: 
     if search.is_none() {
         eprintln!("(No web search: no search service can be reached. Opening web pages still works.)");
     }
-    let start = agent::open(o.tool, &model, my_settings, approval(o), search.as_deref())?;
+    let start = agent::open(o.tool, &model, my_settings, approval(o), search.as_deref(), o.online)?;
     let mut env = start.env;
     if let Some(dir) = program.parent().filter(|_| !my_settings) {
         add_to_path(&mut env, dir);
@@ -295,7 +309,7 @@ async fn run_open(o: &Options, my_settings: bool, proxy: Arc<Proxy>, mut model: 
     eprintln!("NO SANDBOX: the agent can use the internet and any file you can.");
     eprintln!("Pages it visits, searches and tools can see what it sends them.");
     let mut command = Command::new(program);
-    command.args(start.args).args(o.chat.args(o.tool)).args(&o.extra);
+    command.args(start.args).args(o.chat.args(o.tool)).args(setups::args(o.tool, &o.setup)?).args(&o.extra);
     command.env_clear().envs(env.clone()).current_dir(&o.dir);
     let code = wait_for(command).await;
     if o.tool == Tool::Opencode && !my_settings {
@@ -378,6 +392,11 @@ fn run_in_wsl(o: &Options, over_ssh: Option<SshPc>, password: Option<String>) ->
     }
     if let Some(a) = o.approval {
         args.extend(["--approve".into(), a.name().into()]);
+    }
+    args.extend(o.online.then(|| "--online".into()));
+    args.extend((!o.ask).then(|| "--no-ask".into()));
+    if !o.setup.is_empty() {
+        args.extend(["--setup".into(), o.setup.clone()]);
     }
     match &o.chat {
         Chat::New => {}

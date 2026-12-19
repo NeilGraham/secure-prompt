@@ -282,6 +282,8 @@ fn chats() -> Vec<Found> {
 #[test]
 fn looking_through_the_chats() {
     let mut a = app(Page::Main);
+    assert_eq!(press(&mut a, &[KeyCode::Up, KeyCode::Enter]), Some(Do::Start));
+    assert_eq!(a.row, Row::Start, "the last row");
     assert_eq!(press(&mut a, &[KeyCode::Up, KeyCode::Enter]), Some(Do::Start), "New starts");
     assert_eq!(press(&mut a, &[KeyCode::Right]), None, "Resume");
     assert_eq!(a.options().chat, Chat::Last, "the last one, until one is chosen");
@@ -307,13 +309,14 @@ fn looking_through_the_chats() {
     a.chats.iter_mut().for_each(|c| c.folder = dir.clone());
     a.page = list();
     press(&mut a, &[KeyCode::Down, KeyCode::Enter]);
+    assert_eq!((a.row, a.key(KeyCode::Enter)), (Row::Start, Some(Do::Start)), "one more Enter starts it");
     let o = a.options();
     assert_eq!((o.tool, o.mode, o.chat, &o.dir), (Tool::Codex, SAFE, Chat::one("2b").unwrap(), &dir));
     a.folder = "/home/alice/code/website".into();
     assert_eq!(a.options().chat, Chat::New, "it belongs to its folder");
     let mut picked = chats().remove(0);
     picked.folder = a.folder.clone();
-    (a.tool, a.chat) = (Tool::Claude, Picked::One(Box::new(picked)));
+    (a.tool, a.chat, a.row) = (Tool::Claude, Picked::One(Box::new(picked)), Row::Chat);
     check("main-chat", &a);
     press(&mut a, &[KeyCode::Left]);
     assert_eq!(a.options().chat, Chat::New);
@@ -430,7 +433,7 @@ fn choices_end_up_in_the_options() {
     let mut a = app(Page::Main);
     press(&mut a, &[Down, Down, Down, Down, Down, Up, Up, Up, Up, Up]);
     assert_eq!((a.pc.as_str(), a.row, a.options().mode), ("gaming-pc", Row::Pc, SAFE), "moving changes nothing");
-    press(&mut a, &[Right, Down, Down, Right, Down, Down, Right, Down, Right, Down, Down]);
+    press(&mut a, &[Right, Down, Down, Right, Down, Down, Down, Right, Down, Right, Down, Down, Down]);
     let o = a.options();
     assert_eq!(o.pc.as_deref(), Some("office-pc"));
     assert_eq!((o.tool, o.mode), (Tool::Opencode, Mode::Open { my_settings: true }));
@@ -606,6 +609,20 @@ fn pictures() {
     a.row = Row::Pc;
     a.row = Row::Context;
     draw_to("context", &a, 80, 24);
+    a.tool = Tool::Pi;
+    a.ask_after_session(Tool::Pi, "gaming-pc".into(), "qwen4".into());
+    draw_to("after", &a, 92, 46);
+    a.key(KeyCode::Left);
+    draw_to("after-unload", &a, 140, 38);
+    a.end_after();
+    a.start_unloading("gaming-pc", "qwen4".into());
+    draw_to("unloading", &a, 92, 46);
+    a.unloading = None;
+    a.pcs.as_mut().unwrap()[0].state = State::Ready;
+    a.row = Row::Setup;
+    a.key(KeyCode::Right);
+    draw_to("setup", &a, 92, 46);
+    a.tool = Tool::Claude;
     a.row = Row::Pc;
     a.key(KeyCode::Char('s'));
     draw_to("no-sandbox", &a, 80, 24);
@@ -625,6 +642,17 @@ fn pictures() {
 #[test]
 fn the_main_page_fits_every_window() {
     let mut a = app(Page::Main);
+    // All rows there can be: two quantizations, setups, and the question after a session.
+    let m = |quant: &str| Model {
+        name: format!("qwen4-{quant}"),
+        family: "qwen4".into(),
+        quant: quant.into(),
+        ..Model::default()
+    };
+    a.pcs.as_mut().unwrap()[0].models = vec![m("Q4"), m("Q8")];
+    a.pcs.as_mut().unwrap()[0].models.iter_mut().for_each(|m| m.context = 262_144);
+    a.tool = Tool::Pi;
+    a.ask_after_session(Tool::Pi, "gaming-pc".into(), "qwen4".into());
     for (columns, rows) in [(80, 24), (81, 25), (100, 24), (100, 30), (117, 60), (118, 24), (130, 30), (200, 60)] {
         for row in a.rows() {
             a.row = row;
@@ -632,7 +660,7 @@ fn the_main_page_fits_every_window() {
             assert!(shown.trim_end().lines().last().unwrap().contains("quit"), "{columns}x{rows} {row:?}: {shown}");
             // The boxes are closed on the right, all at the same place.
             let ends: Vec<usize> = shown.lines().filter(|l| l.ends_with(['│', '╮', '╯'])).map(width).collect();
-            assert!(ends.len() >= 6 && ends.iter().all(|e| *e == ends[0]), "{shown}");
+            assert!(ends.len() >= 4 && ends.iter().all(|e| *e == ends[0]), "{shown}");
         }
     }
 }
@@ -714,6 +742,96 @@ fn how_long_the_model_stays() {
     assert_eq!(a.key(KeyCode::Enter), Some(Do::ReadChats));
     press(&mut a, &[KeyCode::Esc, KeyCode::Left]);
     assert_eq!(a.options().chat, Chat::New);
+}
+
+/// The question after a session is part of the menu.
+#[test]
+fn what_becomes_of_the_model() {
+    let mut a = app(Page::Main);
+    let loaded = || vec![fleet_common::api::Loaded { name: "qwen4".into(), ..Default::default() }];
+    a.pcs.as_mut().unwrap()[0].loaded = loaded();
+    a.ask_after_session(Tool::Pi, "gaming-pc".into(), "qwen4".into());
+    assert_eq!((a.row, a.after.as_ref().unwrap().minutes), (Row::After, 5));
+    check("main-after", &a);
+    press(&mut a, &[KeyCode::Right, KeyCode::Right]);
+    assert_eq!(a.after.as_ref().unwrap().minutes, 30);
+    // Both ways are there to see in the smallest window, whatever time is usual.
+    for usual in [1, 5, 30, 120, 480, 720] {
+        a.keep_minutes = usual;
+        a.ask_after_session(Tool::Pi, "gaming-pc".into(), "qwen4".into());
+        let shown = text(&a, 80, 24);
+        assert!(shown.contains("Unload now") && shown.contains("Keep ") && !shown.contains(" of 6"), "{shown}");
+    }
+    a.keep_minutes = 5;
+    a.ask_after_session(Tool::Pi, "gaming-pc".into(), "qwen4".into());
+    press(&mut a, &[KeyCode::Left; 9]);
+    check("main-after-unload", &a);
+    let Some(Do::Keep(after)) = a.key(KeyCode::Enter) else { panic!("not answered") };
+    assert_eq!((after.pc.as_str(), after.minutes, a.row), ("gaming-pc", 0, Row::Start));
+    assert!(!a.rows().contains(&Row::After));
+    // It shows as unloading until the PC says that it has.
+    a.start_unloading("gaming-pc", "qwen4".into());
+    a.row = Row::Pc;
+    check("main-unloading", &a);
+    assert_eq!(a.key(KeyCode::Char('u')), None, "it is on its way");
+    let there = |state, loaded| {
+        let mut there = pc("gaming-pc", state, 14);
+        there.loaded = loaded;
+        vec![there]
+    };
+    a.set_pcs(there(State::Ready, loaded()), None);
+    assert_eq!(a.chosen().unwrap().state, State::Unloading, "an old report");
+    a.set_pcs(there(State::On, vec![]), None);
+    assert!(a.unloading.is_none() && a.note.as_ref().unwrap().1.contains("qwen4 is unloaded on gaming-pc"));
+    // One that never says so is not waited for.
+    a.start_unloading("gaming-pc", "qwen4".into());
+    a.clock += Duration::from_secs(60);
+    a.set_pcs(there(State::Ready, loaded()), None);
+    assert_eq!(a.chosen().unwrap().state, State::Ready);
+    // Esc leaves it as it was proposed, and does not end the menu.
+    a.ask_after_session(Tool::Pi, "gaming-pc".into(), "qwen4".into());
+    assert_eq!((a.key(KeyCode::Esc), a.after.is_none()), (None, true));
+}
+
+#[test]
+fn setups_and_tools_that_go_online() {
+    let mut a = app(Page::Main);
+    assert!(!a.rows().contains(&Row::Setup), "Claude Code has only one");
+    a.tool = Tool::Pi;
+    (a.row, a.internet) = (Row::Setup, false);
+    a.key(KeyCode::Right);
+    check("main-setup", &a);
+    assert_eq!(a.options().setup, "codemode");
+    let next = App::new(PLAIN, Page::Main, a.last(), ".".into());
+    assert_eq!(next.options().setup, "codemode", "remembered");
+    // pi may go online at once, and in the sandbox that is for its commands too.
+    press(&mut a, &[KeyCode::Down, KeyCode::Right]);
+    assert!(a.options().online && a.options().mode == Mode::Sandbox { read_only: false, internet: true });
+    check("main-online", &a);
+    let next = App::new(PLAIN, Page::Main, a.last(), ".".into());
+    assert!(!next.options().online, "not remembered");
+    // For Claude Code it is not on because it is for pi, and there is a warning first.
+    a.tool = Tool::Claude;
+    assert!(!a.options().online && a.options().setup.is_empty());
+    a.key(KeyCode::Right);
+    check("online-warning", &a);
+    press(&mut a, &[KeyCode::Enter]);
+    assert!(!a.options().online, "no is the first answer");
+    a.key(KeyCode::Right);
+    assert_eq!(a.key(KeyCode::Char('1')), Some(Do::Online));
+    (a.page, a.row) = (Page::Main, Row::Online);
+    a.set_online(true);
+    check("main-online-warned", &a);
+    // Without internet there is nothing to allow.
+    a.row = Row::Internet;
+    a.key(KeyCode::Right);
+    assert!(!a.options().online);
+    // Without the sandbox it is a choice of its own; with one's own settings, they decide.
+    a.open = true;
+    a.set_online(true);
+    assert!(a.options().online && !a.internet);
+    a.my_settings = true;
+    assert!(!a.options().online && !a.rows().contains(&Row::Online));
 }
 
 #[test]

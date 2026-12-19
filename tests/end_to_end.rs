@@ -593,12 +593,16 @@ fn the_menu_from_the_first_start_to_a_chat_and_back() {
     t.wait("it gets only what the next rows allow");
     t.press("\r");
     t.wait("SANDBOX");
-    // Afterwards it asks about the model, and Ctrl+C does not end that.
-    t.wait("What about qwen4 on gaming-pc?");
-    t.press("\x03");
-    t.wait("Ctrl+C does not stop this");
-    t.press("\x1b[B\r"); // unload it
+    // Back in the menu, it asks about the model, and Ctrl+C does not end that.
+    t.wait("is still loaded on gaming-pc");
     t.wait("Your chat is stored encrypted.");
+    t.press("\x03\x03\x03");
+    t.wait("Ctrl+C does not end this");
+    t.press("\x1b[D"); // to the left: unload it
+    t.wait("gives its memory back now");
+    t.press("\r");
+    t.wait("Unloading qwen4");
+    t.wait("qwen4 is unloaded on gaming-pc");
     everything += &t.forget();
     t.press("q");
     wait_until("the menu to close", || t.child.0.try_wait().unwrap().is_some());

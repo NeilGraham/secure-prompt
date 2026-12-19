@@ -1,0 +1,24 @@
+  ◆ Secure Prompt 1.0.0  ·  alice
+  ✓ pi has ended. qwen4 is still loaded on gaming-pc:
+  ❯ ◷ Model     ▼ Unload now  ▐● Keep 5 min▌  15 min   30 min   1 h   2 h
+    ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   × old-laptop
+    ✦ Model    ▐● qwen4▌
+    ❖ Tool     ▐Claude Code▌  opencode   Codex   pi
+    ⇅ Online   ▐○ Off▌  ▲ On
+    ▤ Folder    /home/alice/code/website
+    ◈ Sandbox  ▐✓ On▌  ▲ Off
+    ✎ Edits    ▐● This folder▌  ○ Nothing   ◐ Selected
+    ⊕ Internet ▐○ Off▌  ⊕ On
+    ⚑ Approval  ? Manual   ✎ Accept edits   ≡ Plan   ↻ Auto  ▐» Bypass▌
+    ❝ Chat     ▐+ New▌  → Resume
+
+               ▐▶ Start Claude Code on gaming-pc▌
+  ╭─ ◷ Model ────────────────────────────────────────────────────────────────╮
+  │  It stays loaded for 5 min, so that the next session starts at once.     │
+  │  Or unload it now, to the left. Later, u does that as well.              │
+  │                                                                          │
+  │                                                                          │
+  ╰──────────────────────────────────────────────────────────────────────────╯
+  ▶ Claude Code will run on gaming-pc in a sandbox without internet.
+
+  Enter to confirm · ←→ keep or unload · Esc keep it · ? more · q quit

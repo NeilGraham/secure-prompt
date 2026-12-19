@@ -1,17 +1,16 @@
   ◆ Secure Prompt 1.0.0  ·  alice
-  Computer and model ─────────────────────────────────────────────────────────
     ▣ PC       ▐● gaming-pc▌  ○ office-pc   ■ studio   · attic   × old-laptop
     ✦ Model    ▐qwen4▌
-  Work ───────────────────────────────────────────────────────────────────────
     ❖ Tool     ▐Claude Code▌  opencode   Codex   pi
+    ⇅ Online   ▐○ Off▌  ▲ On
     ▤ Folder    /home/alice/code/website
-  What it may do ─────────────────────────────────────────────────────────────
   ❯ ◈ Sandbox  ▐✓ On▌  ▲ Off
     ✎ Edits     ● This folder  ▐○ Nothing▌  ◐ Selected
     ⊕ Internet  ○ Off  ▐⊕ On▌
     ⚑ Approval  ? Manual   ↻ Auto  ▐» Bypass▌
-
     ❝ Chat     ▐+ New▌  → Resume
+
+               ▐▶ Start Claude Code on gaming-pc▌
 
   ╭─ ◈ Sandbox ──────────────────────────────────────────────────────────────╮
   │  Protects this computer from mistakes: it gets only what the next rows   │
@@ -19,6 +18,7 @@
   │                                                                          │
   │                                                                          │
   ╰──────────────────────────────────────────────────────────────────────────╯
+
   ▶ Claude Code will run on gaming-pc in a read-only sandbox with internet.
 
   Enter to start · ↑↓ move · ←→ change · ? more · q quit

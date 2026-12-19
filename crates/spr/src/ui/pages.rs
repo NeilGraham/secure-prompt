@@ -304,7 +304,7 @@ fn code(p: &mut Sheet, app: &App, invite: &Invite, until: Duration, copied: bool
 fn main(p: &mut Sheet, app: &App) {
     const FOOTER: usize = 3; // the summary, a blank line, the keys
     let wide = p.columns + 2 * MARGIN.len() >= WIDE;
-    let count = app.rows().len();
+    let count = app.rows().len() + app.after.is_some() as usize;
     let top = p.lines.len();
     let free = p.rows.saturating_sub(top + FOOTER);
     let resources = resources(p, app, if wide { p.columns - (p.columns * 5 / 8).clamp(74, 82) - 1 } else { p.columns });
@@ -325,7 +325,7 @@ fn main(p: &mut Sheet, app: &App) {
         if let Some(r) = show {
             about.extend(boxed(p.s, resources_title(p, app), r.clone(), right, r.len()));
         }
-        let choices = boxed(p.s, vec![(Bold, " Start ".into())], choices, left, height - 2);
+        let choices = boxed(p.s, vec![(Bold, " Session ".into())], choices, left, height - 2);
         body.extend(
             choices.into_iter().zip(about).map(|(a, b)| a.into_iter().chain([(Plain, " ".into())]).chain(b).collect()),
         );
@@ -343,17 +343,19 @@ fn main(p: &mut Sheet, app: &App) {
             }
             yes
         };
-        let heads = if take(4) {
+        let heads = if take(5) {
+            5
+        } else if take(4) {
             4
-        } else if take(3) {
-            3
+        } else if take(1) {
+            1
         } else {
             0
         };
         let gap = take(1);
         let pc_box = resources.as_ref().filter(|r| take(r.len() + 3));
         p.resources_shown = pc_box.is_some();
-        let spaced = heads == 4 && take(3);
+        let spaced = heads == 5 && take(3);
         // The explanation gets a line of its own for each fact, where all of them fit.
         let wanted = explanation(p, app, p.columns, true, 20).len().saturating_sub(4);
         let grown = (0..wanted.min(8)).take_while(|_| take(1)).count();
@@ -363,7 +365,8 @@ fn main(p: &mut Sheet, app: &App) {
         if gap {
             body.push(vec![]);
         }
-        let height = if roomy { 4 + grown } else { 4 };
+        let least = free.saturating_sub(count + 2).clamp(1, 4);
+        let height = if roomy { 4 + grown } else { least };
         let about = explanation(p, app, p.columns, roomy, height);
         body.extend(boxed(p.s, about_title(p, app), about, p.columns, height));
         if let Some(r) = pc_box {
@@ -381,6 +384,9 @@ fn main(p: &mut Sheet, app: &App) {
     if let Some((good, text)) = &app.note {
         let (style, symbol) = if *good { (Good, p.s.tick) } else { (Warn, p.s.warning) };
         p.line(vec![(style, symbol), (Plain, &format!(" {}", fit(text, p.columns - 2, p.s.more)))]);
+    } else if let Some(u) = &app.unloading {
+        let text = fit(&format!(" Unloading {} on {}", u.models, u.pc), p.columns - 2, p.s.more);
+        p.line(vec![(Accent, spinner(p.s, app.clock)), (Plain, &text)]);
     } else if let Some(trouble) = app.trouble.as_ref().filter(|_| app.chosen().is_some() || app.row != Row::Pc) {
         let trouble = fit(trouble, p.columns - 2, p.s.more);
         p.line(vec![(Warn, p.s.warning), (Plain, &format!(" {trouble}"))]);
@@ -393,12 +399,13 @@ fn main(p: &mut Sheet, app: &App) {
     match app.row {
         Row::Chat if !matches!(app.chat(), Picked::New) => keys[0] = ("Enter", "to choose a chat"),
         Row::Chat => keys[2] = (p.s.left_right, "new or resume"),
+        Row::After => keys = vec![("Enter", "to confirm"), (p.s.left_right, "keep or unload"), ("Esc", "keep it")],
         Row::Folder => keys = vec![("Enter", "to change it"), (p.s.up_down, "move")],
         Row::Model => keys[0] = ("Enter", "to compare"),
         Row::Edits if app.edits == Edits::Selected => keys[0] = ("Enter", "to choose what"),
         _ => {}
     }
-    if app.chosen().is_some_and(|pc| !pc.loaded.is_empty()) {
+    if app.can_unload() && app.row != Row::After {
         keys.push(("u", "unload"));
     }
     if app.servers.is_empty() {
@@ -415,16 +422,25 @@ fn choices(p: &Sheet, app: &App, columns: usize, room: usize) -> Vec<Line> {
         [(Row::Pc, "Computer and model"), (Row::Tool, "Work"), (Row::Sandbox, "What it may do")];
     let mut lines: Vec<Line> = vec![];
     for row in app.rows() {
+        if let (Row::After, Some(after)) = (row, &app.after) {
+            let what = format!(" {} has ended. ", after.tool.title());
+            let ask = format!("{} is still loaded on {}:", after.model, after.pc);
+            let ask = fit(&ask, columns.saturating_sub(width(&what) + 2), p.s.more);
+            lines.push(vec![(Good, p.s.tick.into()), (Bold, what), (Plain, ask)]);
+        }
         let group = GROUPS.iter().find(|(first, _)| *first == row);
         if let Some((_, title)) = group
-            && room >= GROUPS.len()
+            && room >= 4
         {
-            if room >= 8 && !lines.is_empty() {
+            if room >= 8 && lines.last().is_some_and(|l| !l.is_empty()) {
                 lines.push(vec![]);
             }
             let rest = p.s.bar_rest.repeat(columns.saturating_sub(width(title) + 1));
             lines.push(vec![(Accent, title.to_string()), (Dim, format!(" {rest}"))]);
-        } else if (group.is_some() && !lines.is_empty() && room > 0) || (row == Row::Chat && room >= 4) {
+        } else if (group.is_some() && lines.last().is_some_and(|l| !l.is_empty()) && (2..4).contains(&room))
+            || (row == Row::Chat && room >= 5)
+            || (row == Row::Start && room >= 1)
+        {
             lines.push(vec![]);
         }
         let here = row == app.row;
@@ -450,6 +466,7 @@ fn hint(app: &App, row: Row) -> Option<Line> {
         return None;
     }
     let what = match row {
+        Row::After => "to confirm",
         Row::Model if app.families().len() > 1 => "to compare",
         Row::Folder => "to change it",
         Row::Edits if app.edits == Edits::Selected => "to choose",
@@ -473,6 +490,10 @@ fn icon(s: &Symbols, row: Row) -> &'static str {
         Row::Settings => 9,
         Row::Approval => 10,
         Row::Chat => 11,
+        Row::Setup => 12,
+        Row::Online => 13,
+        Row::After => 14,
+        Row::Start => 15,
     };
     s.icons[at]
 }
@@ -560,7 +581,11 @@ fn resources(p: &Sheet, app: &App, columns: usize) -> Option<Vec<Line>> {
         u64::MAX => ", kept by its owner".into(),
         s => format!(", for {} more min if idle", s.div_ceil(60)),
     };
+    let leaving = app.unloading.as_ref().filter(|u| u.pc == pc.name).map_or("the model", |u| &u.models);
     let loaded = match loaded.is_empty() {
+        _ if pc.state == State::Unloading => {
+            vec![(Accent, format!("{} ", spinner(p.s, app.clock))), (Plain, format!("Unloading {leaving}"))]
+        }
         true => vec![(Dim, "nothing".to_string())],
         false => vec![
             (Good, format!("{} ", p.s.dot)),
@@ -573,6 +598,9 @@ fn resources(p: &Sheet, app: &App, columns: usize) -> Option<Vec<Line>> {
 }
 
 fn about_title(p: &Sheet, app: &App) -> Line {
+    if app.row == Row::Start {
+        return vec![(Accent, format!(" {} ", p.s.go)), (Bold, "Start ".into())];
+    }
     vec![(Accent, format!(" {}", icon(p.s, app.row))), (Bold, format!("{} ", label(app.row)))]
 }
 
@@ -639,6 +667,10 @@ fn label(row: Row) -> &'static str {
         Row::Tool => "Tool",
         Row::Folder => "Folder",
         Row::Chat => "Chat",
+        Row::Setup => "Setup",
+        Row::Online => "Online",
+        Row::After => "Model",
+        Row::Start => "",
         Row::Sandbox => "Sandbox",
         Row::Edits => "Edits",
         Row::Internet => "Internet",
@@ -758,6 +790,37 @@ fn values(p: &Sheet, app: &App, row: Row, room: usize) -> Line {
             let at = tools::ALL.iter().position(|t| *t == app.tool).unwrap_or(0);
             show(&tools::ALL.map(|t| choice("", t.title())), at)
         }
+        Row::Setup => {
+            let all = app.setups();
+            let at = app.setup().and_then(|s| all.iter().position(|a| a.name == s.name)).unwrap_or(0);
+            show(&all.iter().map(|s| choice("", capital(&s.name))).collect::<Vec<_>>(), at)
+        }
+        Row::Online => {
+            let on = match app.tool.calls_its_maker() {
+                true => Choice { chosen: PillWarn, sign: (Warn, s.warning), ..choice("", "On") },
+                false => choice(s.web, "On"),
+            };
+            show(&[choice(s.none, "Off"), on], app.is_online() as usize)
+        }
+        Row::After => {
+            let (times, now) = (app.after_times(), app.after.as_ref().map_or(0, |a| a.minutes));
+            // Only the one pointed at, or the first one, has all the words.
+            let full = if now == 0 { times.get(1).copied().unwrap_or(0) } else { now };
+            let time = |t: &u32| match t {
+                0 => choice(s.unload, "Unload now"),
+                t if *t == full => choice(s.keep, format!("Keep {}", minutes(*t))),
+                t => choice("", minutes(*t)),
+            };
+            show(&times.iter().map(time).collect::<Vec<_>>(), times.iter().position(|t| *t == now).unwrap_or(0))
+        }
+        Row::Start => {
+            let on = app.chosen().map_or(String::new(), |pc| format!(" on {}", fit(&pc.name, 30, s.more)));
+            let go = match app.chat() {
+                Picked::New => "Start",
+                _ => "Resume with",
+            };
+            show(&[choice(s.go, format!("{go} {}{on}", app.tool.title()))], 0)
+        }
         Row::Folder => {
             vec![(if here { Bold } else { Plain }, format!(" {}", fit(&shorten(&app.folder), room - 2, s.more)))]
         }
@@ -818,6 +881,16 @@ fn about(p: &mut Sheet, app: &App) {
         Row::Quant => return about_model(p, app),
         Row::Context => return about_context(p, app),
         Row::Tool => (Plain, "The program you type in. All of them use the same model on your PC."),
+        Row::Setup => match app.setup() {
+            None => (Plain, "Started as it comes. Right shows its other setups; your own go in setups.json."),
+            Some(setup) => {
+                p.text(Plain, if setup.about.is_empty() { "One of your own setups." } else { &setup.about });
+                return fact(p, "Adds", vec![(Dim, fit(&setup.args.join(" "), p.columns - 12, p.s.more))]);
+            }
+        },
+        Row::Online => return about_online(p, app),
+        Row::After => return about_after(p, app),
+        Row::Start => return about_start(p, app),
         Row::Folder => (Plain, "Where it works. In the sandbox, this is the only folder it can change."),
         Row::Chat => match (app.chat(), app.open) {
             (Picked::One(found), _) => {
@@ -857,11 +930,82 @@ fn about(p: &mut Sheet, app: &App) {
     p.text(style, text);
 }
 
+/// Whether the tool itself may use the internet, which is another matter than what it runs.
+fn about_online(p: &mut Sheet, app: &App) {
+    let (tool, maker) = (app.tool.title(), app.tool.maker());
+    match (app.is_online(), app.tool.calls_its_maker()) {
+        (false, true) => p.text(
+            Plain,
+            &format!(
+                "{tool} itself contacts nobody but your model. Leave it so: online it would contact {maker}, and \
+                 your model needs nothing from there."
+            ),
+        ),
+        (false, false) => {
+            p.text(Plain, &format!("{tool} itself contacts nobody but your model."));
+            p.text(Dim, "On lets it download what it can be extended with.");
+        }
+        (true, true) => {
+            p.text(Warn, &format!("Not recommended: {tool} can now contact {maker} by itself."));
+        }
+        (true, false) => {
+            let what = match app.tool {
+                tools::Tool::Pi => "extensions, skills and themes. Those from npm need npm on this computer.",
+                _ => "plugins and language servers.",
+            };
+            p.text(Plain, &format!("{tool} can download {what}"));
+        }
+    }
+    if app.is_online() && !app.open {
+        p.text(Dim, "Its commands have the same network, so Internet is on too, and your other files are hidden.");
+    }
+}
+
+fn about_after(p: &mut Sheet, app: &App) {
+    let Some(after) = &app.after else { return };
+    match after.minutes {
+        0 => {
+            p.text(Plain, &format!("{} gives its memory back now, unless someone else uses the model.", after.pc));
+            p.text(Dim, "The next session loads it again first.");
+        }
+        m => {
+            let time = minutes(m);
+            p.text(Plain, &format!("It stays loaded for {time}, so that the next session starts at once."));
+            p.text(Dim, "Or unload it now, to the left. Later, u does that as well.");
+        }
+    }
+}
+
+fn about_start(p: &mut Sheet, app: &App) {
+    let chat = match app.chat() {
+        Picked::New => "a new one".into(),
+        Picked::Last => "the last one in this folder".into(),
+        Picked::One(found) => found.title.clone(),
+    };
+    fact(p, "Folder", vec![(Plain, fit(&shorten(&app.folder), p.columns - 12, p.s.more))]);
+    fact(p, "Chat", vec![(Plain, fit(&chat, p.columns - 12, p.s.more))]);
+    if let Some(setup) = app.setup() {
+        fact(p, "Setup", vec![(Plain, capital(&setup.name))]);
+    }
+}
+
+fn minutes(m: u32) -> String {
+    match m {
+        m if m >= 60 && m.is_multiple_of(60) => format!("{} h", m / 60),
+        m => format!("{m} min"),
+    }
+}
+
+fn capital(name: &str) -> String {
+    let mut letters = name.chars();
+    letters.next().map_or(String::new(), |first| first.to_uppercase().chain(letters).collect())
+}
+
 fn state_symbol(app: &App, p: &Sheet, pc: &Pc) -> (Style, &'static str) {
     match pc.state {
         State::Ready => (Good, p.s.dot),
         State::On => (Good, p.s.ring),
-        State::Loading | State::Waking => (Accent, spinner(p.s, app.clock)),
+        State::Loading | State::Unloading | State::Waking => (Accent, spinner(p.s, app.clock)),
         State::InUse => (Warn, p.s.taken),
         State::Off => (Dim, p.s.bullet),
         State::Unreachable => (Dim, p.s.cross),

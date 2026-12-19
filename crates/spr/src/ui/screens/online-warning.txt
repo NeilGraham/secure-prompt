@@ -1,0 +1,13 @@
+  ◆ Secure Prompt 1.0.0  ·  alice
+
+  Let Claude Code itself use the internet? This is not recommended.
+  Claude Code is made to work with Anthropic's servers. With this it can
+  contact them by itself, and spr cannot promise what they learn about you and
+  your work. Your model needs none of it.
+  For commands and web pages, the row Internet is enough. To download
+  extensions, opencode and pi are the better choice.
+
+    1. Allow it anyway, this time
+  ❯ 2. Keep it off
+
+  Enter to confirm · ↑↓ to move · Esc to cancel

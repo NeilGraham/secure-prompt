@@ -707,8 +707,9 @@ async fn the_gateway_refuses_everything_that_is_not_quite_right() {
 }
 
 /// The limit holds at the model PC itself, whatever program asks; but what is loaded is there
-/// for everyone.
+/// for everyone. A model PC runs Linux or Windows; elsewhere its memory is not known.
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(not(any(windows, target_os = "linux")), ignore = "the gateway cannot read this system's memory")]
 async fn a_model_over_the_owners_limit_is_not_loaded() {
     let f = Fleet::start_with(|config| {
         let huge = 1i64 << 40;

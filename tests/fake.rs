@@ -10,6 +10,7 @@ async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("engine") => engine(&args[1], (&args[2]).into()).await,
+        _ if std::env::args().next().is_some_and(|p| p.ends_with("/noca")) => noca(&args).await,
         Some("ssh") => ssh(&args[1], (&args[2]).into(), &args[3..]).await,
         _ => agent(&args).await,
     }
@@ -87,6 +88,77 @@ async fn stream(pieces: [&'static str; 3]) -> Response {
     out
 }
 
+/// NOCA, as far as spr uses it. What it knows is in a file in the home folder.
+async fn noca(args: &[String]) {
+    let file = PathBuf::from(std::env::var("HOME").unwrap()).join("noca.json");
+    let text = std::fs::read_to_string(&file).unwrap_or(r#"{"routes": [], "providers": []}"#.into());
+    let mut state: Value = serde_json::from_str(&text).unwrap();
+    let after = |flag: &str| args.iter().position(|a| a == flag).map(|i| args[i + 1].clone());
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let place = |list: &Value, key: &str, name: &str| list.as_array().unwrap().iter().position(|e| e[key] == name);
+    let route = |alias: &str| {
+        json!({"alias": alias, "provider": after("--provider"), "model": after("--model"),
+            "capability": after("--capability"), "timeout": after("--timeout").unwrap().parse::<u64>().unwrap()})
+    };
+    match words[..] {
+        ["--output", "json", "router", "status"] => {
+            let pid = &state["pid"];
+            println!("{}", json!({"healthy": !pid.is_null(), "pid": pid, "listen": "127.0.0.1:8090"}));
+        }
+        ["--output", "json", "router", what, "list"] => {
+            let all = format!("{what}s");
+            println!("{}", json!({&all: state[&all]}));
+        }
+        ["router", "start"] => state["pid"] = 7.into(),
+        ["router", "stop"] => state["pid"] = Value::Null,
+        ["router", "provider", "create", ..] => {
+            let new = json!({"name": after("--name"), "url": after("--base-url"), "key": after("--api-key-env")});
+            state["providers"].as_array_mut().unwrap().push(new);
+        }
+        ["router", "provider", "update", name, ..] => {
+            let at = place(&state["providers"], "name", name).unwrap();
+            state["providers"][at]["url"] = after("--base-url").into();
+        }
+        ["router", "provider", "delete", name] => {
+            let at = place(&state["providers"], "name", name).unwrap();
+            state["providers"].as_array_mut().unwrap().remove(at);
+        }
+        ["router", "route", "add", ..] => {
+            let new = route(&after("--alias").unwrap());
+            assert!(place(&state["routes"], "alias", new["alias"].as_str().unwrap()).is_none());
+            state["routes"].as_array_mut().unwrap().push(new);
+        }
+        ["router", "route", "update", alias, ..] => {
+            let at = place(&state["routes"], "alias", alias).unwrap();
+            state["routes"][at] = route(alias);
+        }
+        ["router", "route", "remove", alias] => {
+            let at = place(&state["routes"], "alias", alias).unwrap();
+            state["routes"].as_array_mut().unwrap().remove(at);
+        }
+        // A task: it asks the model behind a route.
+        ["ask", alias, ..] => {
+            let r = &state["routes"][place(&state["routes"], "alias", alias).unwrap()];
+            let p = &state["providers"][place(&state["providers"], "name", r["provider"].as_str().unwrap()).unwrap()];
+            let key = std::env::var(p["key"].as_str().unwrap()).unwrap();
+            let body = json!({"model": r["model"], "messages": [{"role": "user", "content": "look at the screen"}]});
+            let req = hyper::Request::post(format!("{}/v1/chat/completions", p["url"].as_str().unwrap()))
+                .header("authorization", format!("Bearer {key}"))
+                .header("content-type", "application/json")
+                .body(full(body.to_string()))
+                .unwrap();
+            let reply = Client::plain().send(req).await.unwrap();
+            println!("status {} from {}", reply.status().as_u16(), r["model"]);
+            println!("{}", String::from_utf8_lossy(&http::read(reply.into_body(), 1 << 20).await.unwrap()));
+            if words.last() == Some(&"wait") {
+                tokio::time::sleep(Duration::from_secs(600)).await;
+            }
+        }
+        _ => panic!("noca {args:?}"),
+    }
+    std::fs::write(file, state.to_string()).unwrap();
+}
+
 /// An SSH connection to a PC whose engine listens on `port` here.
 async fn ssh(port: &str, dir: PathBuf, args: &[String]) {
     let engine = format!("127.0.0.1:{port}");
@@ -144,12 +216,15 @@ async fn agent(args: &[String]) {
                     tokio::time::sleep(Duration::from_millis(50)).await;
                 }
             }
-            "say" => {
+            "say" | "ask" => {
                 let text = args.next().unwrap();
                 std::fs::create_dir_all(&chats).unwrap();
                 note(&chats, &this_one, text);
-                let body = json!({"stream": true, "system": "be nice", "id_slot": 0,
+                let mut body = json!({"stream": true, "system": "be nice", "id_slot": 0,
                     "messages": [{"role": "user", "content": text}]});
+                if arg == "ask" {
+                    body["model"] = text.as_str().into(); // a model by its name
+                }
                 let req = hyper::Request::post(format!("{}/v1/messages?beta=true", env("ANTHROPIC_BASE_URL")))
                     .header("authorization", format!("Bearer {}", env("ANTHROPIC_AUTH_TOKEN")))
                     .header("content-type", "application/json")

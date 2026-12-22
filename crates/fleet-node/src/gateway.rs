@@ -3,6 +3,7 @@
 use crate::{
     Config,
     engine::Engine,
+    engines::{Engines, InUse},
     isolate::{isolate, scrub, session},
     loads::{Loads, Using},
     log::log,
@@ -37,10 +38,9 @@ const MAX_REPLY: usize = 64 << 20;
 pub struct Gateway {
     pub config: Config,
     pub bundle: Bundle,
-    pub engine: Engine,
+    pub engines: Engines,
     pub eyes: Eyes,
     pub loads: Arc<Loads>,
-    api_key: String,
     live: Mutex<Live>,
 }
 
@@ -97,7 +97,7 @@ impl Refusal {
 }
 
 impl Gateway {
-    pub fn new(config: Config, bundle: Bundle, api_key: String) -> Self {
+    pub fn new(config: Config, bundle: Bundle) -> anyhow::Result<Self> {
         let live = Live {
             revoked: BTreeMap::new(),
             skew: 0,
@@ -107,19 +107,14 @@ impl Gateway {
             keeps: HashMap::new(),
             turns: HashMap::new(),
         };
-        Self {
-            engine: Engine::new(config.engine.clone()),
+        Ok(Self {
+            engines: Engines::new(&config.engine, &config.more_engines)?,
             eyes: Eyes::new(config.remote.clone()),
             loads: Arc::default(),
             config,
             bundle,
-            api_key,
             live: Mutex::new(live),
-        }
-    }
-
-    pub fn api_key(&self) -> &str {
-        &self.api_key
+        })
     }
 
     /// The model a request is for, as it is called here. With only one, that is the one,
@@ -130,7 +125,7 @@ impl Gateway {
             #[serde(default)]
             model: String,
         }
-        let models = &self.config.engine.models;
+        let models = &self.engines.models;
         if let [only] = &models[..] {
             return Some(&only.name);
         }
@@ -150,9 +145,9 @@ impl Gateway {
         }
         let others = live.active > 0 || live.keeps.keys().any(|u| u != user);
         if minutes == 0 && !others {
-            self.engine.stop(); // with `live` held, so no request starts in between
+            self.engines.now().stop(); // with `live` held, so no request starts in between
         }
-        let seconds = if self.engine.state() == crate::engine::State::Ready {
+        let seconds = if self.engines.state() == crate::engine::State::Ready {
             live.keep_seconds(self.config.idle_stop_minutes)
         } else {
             0
@@ -244,26 +239,45 @@ impl Gateway {
                 Err(why) => return refuse(400, why),
             },
         };
+        let several = self.engines.all().len() > 1;
+        if several && head.method == http::Method::GET {
+            // Each engine knows only its own.
+            let row = |m: &fleet_common::api::Model| json!({"id": m.name, "object": "model"});
+            let rows: Vec<_> = self.engines.models.iter().map(row).collect();
+            return Ok(http::json(200, &json!({"object": "list", "data": rows})));
+        }
+        let model = if head.method == http::Method::GET { None } else { self.wanted(&body) };
+        if several && model.is_none() {
+            return refuse(400, "this PC does not offer such a model");
+        }
         if head.method != http::Method::GET {
-            let model = self.wanted(&body);
             turn.using = model.map(|m| self.loads.using(m));
             // Not 503, which the agents would try again and again.
             if let Err(why) = self.loads.admit(&self, model.unwrap_or("")).await {
                 return refuse(400, why);
             }
         }
-        if let Err(why) = self.engine.ready().await {
+        let (engine, in_use) = self.engines.take(model).await.or_else(|why| refuse(503, why))?;
+        turn.engine = Some(in_use);
+        free(&self.live())?; // the owner may have come back while others had their turn
+        if let Err(why) = engine.ready().await {
             return refuse(503, format!("model is not ready: {why}"));
         }
-        self.forward(&head, &claims.user, body, turn).await
+        self.forward(engine, &head, &claims.user, body, turn).await
     }
 
-    async fn forward(&self, head: &Parts, user: &str, body: Bytes, turn: Turn) -> Result<Response, Refusal> {
+    async fn forward(
+        &self,
+        engine: &Engine,
+        head: &Parts,
+        user: &str,
+        body: Bytes,
+        turn: Turn,
+    ) -> Result<Response, Refusal> {
         let path = head.uri.path_and_query().map_or("/", |p| p.as_str());
         let mut req = hyper::Request::new(http::full(body));
         *req.method_mut() = head.method.clone();
-        *req.uri_mut() =
-            format!("{}{path}", self.config.engine.url).parse().or_else(|_| refuse(500, "bad engine address"))?;
+        *req.uri_mut() = format!("{}{path}", engine.url()).parse().or_else(|_| refuse(500, "bad engine address"))?;
         for name in PASSED_ON {
             if let Some(v) = head.headers.get(name) {
                 req.headers_mut().insert(name, v.clone());
@@ -271,7 +285,7 @@ impl Gateway {
         }
         let client_session = SESSION.iter().find_map(|h| head.headers.get(*h)?.to_str().ok()).unwrap_or("");
         for (name, value) in
-            [("authorization", format!("Bearer {}", self.api_key)), ("x-session-id", session(user, client_session))]
+            [("authorization", format!("Bearer {}", engine.key())), ("x-session-id", session(user, client_session))]
         {
             req.headers_mut().insert(name, value.parse().or_else(|_| refuse(500, "bad engine key"))?);
         }
@@ -339,6 +353,7 @@ impl Lines {
 struct Turn {
     gateway: Arc<Gateway>,
     using: Option<Using>,
+    engine: Option<InUse>,
     _place: OwnedSemaphorePermit,
 }
 
@@ -357,7 +372,7 @@ impl Turn {
         free(&live)?; // the owner may have come back during the wait
         live.active += 1;
         live.last_request = Instant::now();
-        Ok(Self { gateway: gateway.clone(), using: None, _place: place })
+        Ok(Self { gateway: gateway.clone(), using: None, engine: None, _place: place })
     }
 }
 

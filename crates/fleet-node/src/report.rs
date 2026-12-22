@@ -9,11 +9,19 @@ use fleet_common::{
     sign::Use,
 };
 use std::{sync::Arc, time::Duration};
-use tokio::time::timeout;
+use tokio::{sync::Notify, time::timeout};
 
 pub async fn report_for_ever(gateway: Arc<Gateway>, server: Client) {
     let mut trouble = String::new();
-    let mut engine = gateway.engine.changes();
+    let news = Arc::new(Notify::new());
+    for mut state in gateway.engines.all().iter().map(|e| e.changes()) {
+        let news = news.clone();
+        tokio::spawn(async move {
+            while state.changed().await.is_ok() {
+                news.notify_one();
+            }
+        });
+    }
     loop {
         let result = timeout(Duration::from_secs(15), report(&gateway, &server)).await;
         let now = match result {
@@ -28,7 +36,7 @@ pub async fn report_for_ever(gateway: Arc<Gateway>, server: Client) {
         // That a model is being loaded or unloaded is told at once.
         tokio::select! {
             () = tokio::time::sleep(REPORT_EVERY) => {}
-            _ = engine.changed() => {}
+            () = news.notified() => {}
         }
     }
 }
@@ -41,8 +49,8 @@ async fn report(gateway: &Gateway, server: &Client) -> Result<()> {
     let look = gateway.loads.look(gateway).await;
     let busy_owner = gateway.live().busy.is_some();
     let status = Status {
-        engine: gateway.engine.state().name().into(),
-        models: engine.models.iter().map(|m| gateway.loads.known(m)).collect(),
+        engine: gateway.engines.state().name().into(),
+        models: gateway.engines.models.iter().map(|m| gateway.loads.known(m)).collect(),
         context: engine.context,
         busy_owner,
         person: gateway.config.owner.show_presence && gateway.eyes.person().await,
@@ -51,7 +59,7 @@ async fn report(gateway: &Gateway, server: &Client) -> Result<()> {
         loaded: look.loaded,
         together: engine.max_loaded_models,
         limits: gateway.config.limits,
-        keep_seconds: match gateway.engine.state() {
+        keep_seconds: match gateway.engines.state() {
             crate::engine::State::Ready => gateway.live().keep_seconds(gateway.config.idle_stop_minutes),
             _ => 0,
         },

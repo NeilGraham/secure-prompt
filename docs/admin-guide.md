@@ -37,6 +37,17 @@ usual one. People choose in the menu or with `--model`. Usually the engine loads
 loading it. If it keeps several loaded (llama.cpp's `--models-max`; Basalt's `max-loaded-models`, only for models on different cards), say how many in
 `max_loaded_models` under `engine`, so that the menu counts right. For llama.cpp that takes its router: see `examples/llama-models.ini`.
 
+**Two engines on one PC:** some models run in only one of them. List further engines under `more_engines` in `node.json`, each written like `engine`, with a port
+and model names of its own. One runs at a time: a request for a model of another engine waits for the replies in progress, for up to 5 minutes, then ends
+the engine that runs and starts the right one. See `examples/node-windows-two-engines.json`.
+
+**Ports on Windows:** with WSL or Hyper-V, Windows can reserve ports such as 8080 after any restart, and the engine then cannot start. `netsh int ipv4 show dynamicport tcp`
+shows where they are taken from; choose engine ports outside of that, such as 18080, in `node.json` and in the engine's own config.
+
+**NVIDIA Cascade-3 (Nemotron-Labs-Cascade-3-30B-A3B)** needs llama.cpp, as Basalt cannot run its kind of model yet. `examples/llama-args-cascade.txt` has the arguments for
+a card with 32 GB. It is made for coding and long tasks, thinks before it answers, and takes no pictures.
+Leave its context at 256K there: with 1M it no longer fits on the card and writes about 8 tok/s instead of 200 to 300.
+
 What each entry can have, all but the name optional:
 
 | | |

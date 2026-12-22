@@ -45,6 +45,7 @@ change none of these files, so it cannot plant something that runs later outside
 - **Files the agent writes in your project.** If it plants something harmful there and you run it outside the sandbox, the sandbox can't help.
 - **pi without the sandbox.** It has no way to ask before it changes a file or runs a command, so it never does. In the sandbox that makes no difference.
 - **Agents without the sandbox.** They can do what you can, and their chats are not encrypted.
+- **NOCA.** `spr noca` lends it a model and nothing else: no sandbox of spr's, no encrypted history. What it sees on the linked machine's screen goes to the model PC. While it runs, its model router holds a key that works only for that session.
 - **Who connects when.** Your network, such as Tailscale or an internet provider, sees that, but not the content.
 
 ## On the open internet

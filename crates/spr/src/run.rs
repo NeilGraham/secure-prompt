@@ -5,13 +5,14 @@ use crate::{
     account::{self, Account},
     agent::{self, Approval, Chat, Model},
     chats,
-    config::{self, SshPc},
+    config::{self, Direct, Login, SshPc},
     doctor,
     editable::Editable,
     models,
     pcs::{self, Pc},
     proxy::Proxy,
     sandbox, search,
+    server::Server,
     session::{Session, seal_leftovers},
     setups,
     ssh::Ssh,
@@ -124,10 +125,7 @@ pub async fn run(o: Options, ssh: Ssh, account: Option<Arc<Account>>) -> Result<
     setups::args(o.tool, &o.setup)?; // before anything is woken or loaded
     let secure = o.mode.sandboxed();
     let (direct, logins) = (config::direct()?, config::logins()?);
-    let over_ssh = o.ssh.clone().or_else(|| {
-        let first = o.pc.is_none() && logins.is_empty();
-        direct.pcs.iter().find(|p| first || Some(&p.host) == o.pc.as_ref()).cloned()
-    });
+    let over_ssh = over_ssh(o.ssh.as_ref(), o.pc.as_deref(), &direct, &logins);
     if secure {
         check_project(&o.dir)?;
         doctor::set_up()?;
@@ -154,54 +152,80 @@ pub async fn run(o: Options, ssh: Ssh, account: Option<Arc<Account>>) -> Result<
         None => installed(o.tool).await?.program,
     };
 
-    let pc = match &over_ssh {
-        Some(to) => awake(ssh.look(to).await, &ssh).await?,
-        None => pcs::choose(o.pc.as_deref(), &servers, &direct, &ssh).await?,
-    };
     let search = match o.mode {
         Mode::Sandbox { internet: true, .. } => Some(search::address().await),
         _ => None,
     };
-    let own = config::last().limits;
-    let wanted = o.model.clone().or_else(|| pc.usual_model(own).map(|m| m.name.clone()));
-    let context = o.context.or_else(|| {
-        let kind = models::pick(&pc.models, wanted.as_deref(), None)?.0;
-        Some(pc.usual_context(&models::forms(&pc.models, &kind), own))
-    });
-    let picked = models::pick(&pc.models, wanted.as_deref(), context.filter(|c| *c > 0));
-    ensure!(picked.is_some() || pc.models.is_empty() || o.model.is_none(), "{} has no such model", pc.name);
-    if let Some((model, _)) = &picked
-        && let Some(over) = pc.over(model, own)
-    {
-        bail!("{} cannot be loaded on {} now: it {over} (`spr limit` shows yours)", model.name, pc.name);
-    }
-    let (proxy, context) = Proxy::open(&pc, &ssh, search.clone()).await?;
-    let (name, context) = match picked {
-        Some((model, wanted)) => (model.name, if wanted > 0 { wanted } else { context }),
-        None => (o.model.clone().unwrap_or(MODEL.into()), o.context.map_or(context, |c| c.min(context))),
-    };
-    let proxy = Arc::new(proxy);
-    let model = Model { url: String::new(), key: proxy.key.clone(), name, context };
-    eprintln!("Using {} on {}, {}K context.", model.name, proxy.pc, context / 1024);
+    let which = Which { pc: o.pc.as_deref(), model: o.model.as_deref(), context: o.context };
+    let (pc, proxy, model) = reach(which, over_ssh.as_ref(), &servers, &direct, &ssh, search).await?;
     let used = model.name.clone();
     let result = match (&account, o.mode) {
         (Some(a), Mode::Sandbox { .. }) => run_secure(&o, a, proxy.clone(), model, &program).await,
         (None, Mode::Sandbox { .. }) => bail!("the sandbox needs the encrypted history"),
         (_, Mode::Open { my_settings }) => run_open(&o, my_settings, proxy.clone(), model, &program).await,
     };
-    afterwards(&pc, &ssh, &o, &used).await; // before the way there is closed
+    afterwards(&pc, &ssh, o.ask, o.tool.title(), &used).await; // before the way there is closed
     proxy.close().await;
     result
 }
 
+/// The PC to reach over SSH, if it is one of those.
+pub fn over_ssh(given: Option<&SshPc>, pc: Option<&str>, direct: &Direct, logins: &[Login]) -> Option<SshPc> {
+    let first = pc.is_none() && logins.is_empty();
+    given.or_else(|| direct.pcs.iter().find(|p| first || Some(&p.host[..]) == pc)).cloned()
+}
+
+/// What was asked for; the rest is chosen.
+pub struct Which<'a> {
+    pub pc: Option<&'a str>,
+    pub model: Option<&'a str>,
+    pub context: Option<u64>,
+}
+
+/// Chooses the PC and the model, and opens the way there. The model has no address yet.
+pub async fn reach(
+    which: Which<'_>,
+    over_ssh: Option<&SshPc>,
+    servers: &[Arc<Server>],
+    direct: &Direct,
+    ssh: &Ssh,
+    search: Option<Option<String>>,
+) -> Result<(Pc, Arc<Proxy>, Model)> {
+    let pc = match over_ssh {
+        Some(to) => awake(ssh.look(to).await, ssh).await?,
+        None => pcs::choose(which.pc, servers, direct, ssh).await?,
+    };
+    let own = config::last().limits;
+    let wanted = which.model.map(String::from).or_else(|| pc.usual_model(own).map(|m| m.name.clone()));
+    let context = which.context.or_else(|| {
+        let kind = models::pick(&pc.models, wanted.as_deref(), None)?.0;
+        Some(pc.usual_context(&models::forms(&pc.models, &kind), own))
+    });
+    let picked = models::pick(&pc.models, wanted.as_deref(), context.filter(|c| *c > 0));
+    ensure!(picked.is_some() || pc.models.is_empty() || which.model.is_none(), "{} has no such model", pc.name);
+    if let Some((model, _)) = &picked
+        && let Some(over) = pc.over(model, own)
+    {
+        bail!("{} cannot be loaded on {} now: it {over} (`spr limit` shows yours)", model.name, pc.name);
+    }
+    let (proxy, context) = Proxy::open(&pc, ssh, search).await?;
+    let (name, context) = match picked {
+        Some((model, wanted)) => (model.name, if wanted > 0 { wanted } else { context }),
+        None => (which.model.unwrap_or(MODEL).into(), which.context.map_or(context, |c| c.min(context))),
+    };
+    let model = Model { url: String::new(), key: proxy.key.clone(), name, context };
+    eprintln!("Using {} on {}, {}K context.", model.name, proxy.pc, context / 1024);
+    Ok((pc, Arc::new(proxy), model))
+}
+
 /// Whether the model stays loaded after the session, as asked or as set.
-async fn afterwards(pc: &pcs::Pc, ssh: &Ssh, o: &Options, model: &str) {
+pub async fn afterwards(pc: &Pc, ssh: &Ssh, ask: bool, tool: &str, model: &str) {
     let mut minutes = config::keep_minutes();
-    if config::ask_after() && !o.ask {
+    if config::ask_after() && !ask {
         minutes = config::keep_at_least(minutes); // until the menu has the answer
     } else if config::ask_after()
         && term::interactive()
-        && let Some(chosen) = term::ask_keep(o.tool.title(), model, &pc.name, minutes)
+        && let Some(chosen) = term::ask_keep(tool, model, &pc.name, minutes)
     {
         if chosen > 0 && chosen != minutes {
             config::remember(&config::Last { keep_minutes: Some(chosen), ..config::last() });
@@ -348,7 +372,7 @@ fn add_to_path(env: &mut agent::Env, dir: &Path) {
 
 /// Runs the agent in this terminal. Ctrl-C is for the agent, not for us: its files
 /// must still be stored afterwards.
-async fn wait_for(command: Command) -> Result<i32> {
+pub async fn wait_for(command: Command) -> Result<i32> {
     ignore_ctrl_c();
     let mut command = tokio::process::Command::from(command);
     let status = command.status().await.context("the agent could not be started")?;

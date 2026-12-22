@@ -764,6 +764,94 @@ async fn a_model_over_the_owners_limit_is_not_loaded() {
     );
 }
 
+/// A PC with two engines runs the one that has the model, and ends the other for it.
+#[test]
+fn each_model_runs_on_its_own_engine() {
+    let f = Fleet::start_with(|config| {
+        let port = free_port();
+        let mut second = config["engine"].clone();
+        let notes = Path::new(second["dir"].as_str().unwrap()).join("notes-2");
+        files::create_dir(&notes).unwrap();
+        second["args"] = json!(["engine", port.to_string(), notes]);
+        second["url"] = format!("http://127.0.0.1:{port}").into();
+        second["models"] = json!([{"name": "cascade"}]);
+        second["context"] = 32768.into();
+        config["more_engines"] = json!([second]);
+    });
+    f.joined("alice");
+    f.ok("alice", &["install", "claude"], &[]);
+    let second = || std::fs::read_to_string(f.dir.join("notes-2/requests")).unwrap_or_default().lines().count();
+    let run = |model: &str| {
+        let args = ["run", "claude", "--no-sandbox", "--model", model, "--", "ask", model];
+        f.ok("alice", &args, &[PASSWORD])
+    };
+    assert!(run("qwen4").contains("status 200"));
+    assert_eq!((f.note("requests").lines().count(), second()), (1, 0));
+    let out = run("cascade");
+    assert!(out.contains("Using cascade on gaming-pc, 32K context") && out.contains("status 200"), "{out}");
+    assert_eq!((f.note("requests").lines().count(), second()), (1, 1));
+    wait_until("the report", || f.ok("alice", &["status"], &[PASSWORD]).contains("cascade is loaded"));
+    let engines = Command::new("pgrep").args(["-fc", &format!("{} engine", f.dir.join("engine").display())]).output();
+    assert_eq!(text(&engines.unwrap()).trim(), "1", "the first has ended");
+    assert!(run("qwen4").contains("status 200"));
+    assert_eq!((f.note("requests").lines().count(), second()), (2, 1));
+}
+
+/// NOCA gets our model for one session, and then its own routes back.
+#[test]
+fn noca_borrows_the_model() {
+    let f = Fleet::start();
+    f.joined("alice");
+    // Without the user's real one, should there be one.
+    let without = |args: &[&str]| {
+        let mut c = f.spr("alice", args);
+        c.env("PATH", f.dir.join("bin"));
+        let mut child = c.spawn().unwrap();
+        child.stdin.take().unwrap().write_all(format!("{PASSWORD}\n").as_bytes()).unwrap();
+        text(&child.wait_with_output().unwrap())
+    };
+    assert!(without(&["noca"]).contains("NOCA is not installed"));
+    std::fs::copy(program("fake"), f.dir.join("bin/noca")).unwrap();
+    if !["/usr/bin/lsof", "/usr/sbin/lsof"].iter().any(|p| Path::new(p).exists()) {
+        assert!(without(&["noca"]).contains("NOCA needs the program lsof"));
+        assert!(!f.dir.join("home/noca.json").exists(), "nothing was changed");
+        return eprintln!("the rest needs lsof");
+    }
+    let file = f.dir.join("home/noca.json");
+    let state = || serde_json::from_slice::<Value>(&std::fs::read(&file).unwrap()).unwrap();
+    let own =
+        json!({"alias": "noca/general", "provider": "nvidia", "model": "big", "capability": "chat", "timeout": 60});
+    let before = json!({"routes": [own], "providers": [{"name": "nvidia", "url": "https://example.com", "key": "K"}]});
+    std::fs::write(&file, before.to_string()).unwrap();
+    let same = |now: Value| now["routes"] == before["routes"] && now["providers"] == before["providers"];
+
+    let out = f.ok("alice", &["noca", "--", "ask", "noca/general"], &[PASSWORD]);
+    assert!(out.contains("NOT IN SPR'S SANDBOX") && out.contains("status 200 from \"qwen4\""), "{out}");
+    assert!(out.contains("hello from the model"), "{out}");
+    assert!(same(state()) && state()["pid"].is_null(), "{}", state());
+
+    // Killed in the middle: the next start puts things right first.
+    let mut child = f.spr("alice", &["noca", "--", "ask", "noca/planning", "wait"]).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(format!("{PASSWORD}\n").as_bytes()).unwrap();
+    wait_until("the second task", || f.note("requests").lines().count() == 2);
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let _ = Command::new("pkill").args(["-f", f.dir.join("bin/noca").to_str().unwrap()]).status();
+    assert!(!same(state()) && state()["pid"] == 7);
+    f.ok("alice", &["noca", "--", "ask", "noca/planning"], &[PASSWORD]);
+    assert!(same(state()), "{}", state());
+
+    // One that the user has started is left alone, and so is another program at its port.
+    for (pid, why) in [(9, "noca router stop"), (0, "another program uses 127.0.0.1:8090")] {
+        let mut running = before.clone();
+        running["pid"] = pid.into();
+        std::fs::write(&file, running.to_string()).unwrap();
+        let (ok, out) = f.say("alice", &["noca", "--", "ask", "noca/general"], &[PASSWORD]);
+        assert!(!ok && out.contains(why), "{out}");
+        assert_eq!(state(), running);
+    }
+}
+
 /// After a session the model stays as long as asked; unloading waits for nobody else.
 #[test]
 fn keeping_and_unloading_the_model() {

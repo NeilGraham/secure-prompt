@@ -13,7 +13,7 @@ mod paint;
 use crate::{
     account::{self, Account},
     chats::{self, Found},
-    config, doctor, pcs, run,
+    config, doctor, noca, pcs, run,
     sandbox::{self, Problem},
     server::{self, Server},
     setups,
@@ -86,6 +86,7 @@ struct Menu {
 /// What ends the loop.
 enum Then {
     Start,
+    Noca,
     Fix,
     Quit(i32),
 }
@@ -138,6 +139,7 @@ pub async fn menu() -> Result<i32> {
             Then::Quit(code) => return Ok(code),
             Then::Fix => menu.run_fix(),
             Then::Start => menu.run_tool().await,
+            Then::Noca => menu.run_noca().await,
         }
         screen = Screen::open(Some(look))?;
         menu.watch_pcs();
@@ -307,6 +309,11 @@ impl Menu {
                 self.app.end_after();
                 self.goal = Goal::Start;
                 return self.next();
+            }
+            Do::Noca => {
+                self.app.chosen()?;
+                self.app.end_after();
+                return Some(Then::Noca);
             }
             Do::ReadChats => {
                 self.goal = Goal::ReadChats;
@@ -642,6 +649,17 @@ impl Menu {
         config::remember(&self.app.last());
         if let Err(e) = config::remember_selections(&self.app.selections) {
             self.app.note = Some((false, format!("What can be edited could not be stored: {e:#}")));
+        }
+    }
+
+    async fn run_noca(&mut self) {
+        self.remember();
+        let o = self.app.options();
+        // It asks by itself what becomes of the model.
+        let o = noca::Options { pc: o.pc, ssh: o.ssh, model: o.model, context: o.context, ask: true, extra: vec![] };
+        match noca::run(o, Ssh::default(), self.account.clone()).await {
+            Ok(_) => self.app.say(true, "NOCA has ended, and has your own model routes back."),
+            Err(e) => self.failed("NOCA did not work", e),
         }
     }
 

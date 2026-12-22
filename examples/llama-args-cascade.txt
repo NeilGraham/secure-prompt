@@ -1,0 +1,36 @@
+# llama-server arguments for NVIDIA's Nemotron-Labs-Cascade-3-30B-A3B, one per line, for a
+# 32 GB card: 256K context shared by up to 2 requests (-kvu). It thinks before it answers,
+# and takes text only, no pictures.
+-m
+C:\llama.cpp\models\Nemotron-Labs-Cascade-3-30B-A3B-LayerFit-Q4_K_XL.gguf
+-ngl
+all
+--fit
+off
+-fa
+on
+-c
+262144
+-np
+2
+-kvu
+--jinja
+--temp
+1.0
+--top-p
+0.95
+--top-k
+0
+--min-p
+0.0
+--host
+127.0.0.1
+--port
+18081
+--api-key-file
+C:\basalt\api-key.txt
+--no-ui
+--no-slots
+--alias
+cascade
+--offline

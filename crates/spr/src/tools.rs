@@ -111,9 +111,7 @@ impl Tool {
 
     /// The user's own copy, without the sandbox with their own settings.
     pub fn users_own(self) -> Option<PathBuf> {
-        let dirs = std::env::var_os("PATH")?;
-        let found = std::env::split_paths(&dirs).map(|d| d.join(self.program())).find(|p| p.is_file());
-        found.or_else(|| Some(config::home().join(".local/bin").join(self.program())).filter(|p| p.is_file()))
+        on_path(&self.program())
     }
 
     /// Looks up the version to install. Called only when the user asks for it.
@@ -197,6 +195,13 @@ impl Tool {
         }
         name
     }
+}
+
+/// A program that the user has installed.
+pub fn on_path(program: &str) -> Option<PathBuf> {
+    let dirs = std::env::var_os("PATH")?;
+    let found = std::env::split_paths(&dirs).map(|d| d.join(program)).find(|p| p.is_file());
+    found.or_else(|| Some(config::home().join(".local/bin").join(program)).filter(|p| p.is_file()))
 }
 
 /// This computer, in the words of Codex' files. Its Linux version runs with any C library.

@@ -70,6 +70,19 @@ only what matters. For your own, make `setups.json` in spr's settings folder, wi
 { "pi": [ { "name": "look only", "about": "It cannot run or change anything.", "args": ["--tools", "read,grep,find,ls"] } ] }
 ```
 
+### NOCA
+[NOCA](https://github.com/NVIDIA/NOCA) is NVIDIA's agent for whole desktops: it looks at a screen, and clicks and types. spr can lend it a model of your PC, with `spr noca` or
+`?` → `Start NOCA` in the menu. It is an early version, and different from the tools above:
+
+- **You install it yourself**, on Linux, a Mac or inside WSL2, and link the machine it may control, as [its guide](https://docs.nvidia.com/noca) says. It needs the program `lsof`.
+- **It does not run in spr's sandbox**, and its history is not encrypted by spr. It has a sandbox of its own. Give it a virtual machine rather than your own desktop.
+- **It needs a model that can read pictures.** NVIDIA's Cascade-3 cannot.
+- While it runs, NOCA's names `noca/planning` and `noca/general` lead to your PC. Afterwards your own routes are put back, and its model router is ended. If spr was
+  killed in between, the next `spr noca` puts them back. Its tasks stop when you leave it.
+- If its model router runs already, spr changes nothing and says so: `noca router stop` first. The router always uses port 8090.
+
+What comes after `--` goes to NOCA: `spr noca --model NAME -- task status TARGET`. Without it, NOCA's own menu opens.
+
 ### Choosing what it can change
 Set `Edits` to `Selected` and press Enter. The list shows the folder you work in; the first line stands for all of it.
 
@@ -168,6 +181,7 @@ spr run claude --edit src          # can change only this; --keep PATH protects 
 spr run claude --internet          # public websites, but no files outside the project
 spr run claude --approve manual    # asks before everything
 spr run claude --no-sandbox        # add --my-settings for your own settings
+spr noca                           # NVIDIA's agent for desktops, with a model of your PC
 spr join INVITE                    # or, in the menu, i
 spr add-computer                   # an invite for another computer of yours
 spr computers                      # the ones you have

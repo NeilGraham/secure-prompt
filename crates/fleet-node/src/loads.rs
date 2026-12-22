@@ -115,7 +115,7 @@ impl Loads {
     }
 
     fn entry(&self, g: &Gateway, name: &str) -> Loaded {
-        let offered = g.config.engine.models.iter().find(|m| m.name == name).cloned();
+        let offered = g.engines.models.iter().find(|m| m.name == name).cloned();
         let m = self.known(&offered.unwrap_or_else(|| Model { name: name.into(), ..Model::default() }));
         let running = self.uses().get(name).map_or(0, |u| u.running);
         Loaded { name: m.name, vram_mib: m.vram_mib, ram_mib: m.ram_mib, running }
@@ -123,10 +123,10 @@ impl Loads {
 
     pub async fn look(&self, g: &Gateway) -> Look {
         // First what is loaded, so that all of it is in the memory that is looked at next.
-        let mut names = g.engine.loaded(g.api_key()).await;
+        let mut names = g.engines.now().loaded().await;
         let (gpus, machine) = tokio::join!(g.eyes.gpus(), g.eyes.machine());
         let used = gpus.first().zip(machine.as_ref()).map(|(g, m)| (g.used_mib, m.ram_used_mib));
-        self.learned().see(matches!(g.engine.state(), State::Stopped | State::Failed), &names, used);
+        self.learned().see(matches!(g.engines.state(), State::Stopped | State::Failed), &names, used);
         names.sort_by_key(|n| self.uses().get(n).and_then(|u| u.last));
         let loaded = names.iter().map(|n| self.entry(g, n)).collect();
         Look { gpus, machine, loaded }
@@ -139,7 +139,7 @@ impl Loads {
         if limits.none() {
             return Ok(());
         }
-        let Some(model) = g.config.engine.models.iter().find(|m| m.name == name) else {
+        let Some(model) = g.engines.models.iter().find(|m| m.name == name) else {
             return Err("this PC does not offer such a model".into());
         };
         let _one_at_a_time = self.gate.lock().await;

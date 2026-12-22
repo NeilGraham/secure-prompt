@@ -5,8 +5,8 @@
 |---|---|
 | `crates/common` | Shared by all programs: the API's types (`api`), TLS settings (`tls`), signatures and proofs (`sign`), a small HTTP server and client (`http`) |
 | `crates/fleet-server` | The control server: the API (`api`), the state file (`store`), the CA (`ca`), admin commands (`admin`) |
-| `crates/fleet-node` | The gateway on a model PC: who may pass (`gateway`), keeping users apart (`isolate`), the engine (`engine`), the owner's priority (`owner`) |
-| `crates/spr` | The user's program. `ui/` is the menu, `sandbox/` has one file per system, `run` starts an agent, `session` and `vault` keep chats |
+| `crates/fleet-node` | The gateway on a model PC: who may pass (`gateway`), keeping users apart (`isolate`), the engine (`engine`; `engines` for several), the owner's priority (`owner`) |
+| `crates/spr` | The user's program. `ui/` is the menu, `sandbox/` has one file per system, `run` starts an agent, `session` and `vault` keep chats, `noca` lends a model to NOCA |
 | `tests` | The real programs together, with stand-ins for the engine, the agent and the download sites |
 | `infra`, `examples` | For people running the server side |
 | `scripts` | The pinned compilers, and the release build |

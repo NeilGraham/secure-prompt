@@ -5,6 +5,7 @@
 //! sends signed reports without any content to the control server.
 
 mod engine;
+mod engines;
 mod gateway;
 mod isolate;
 mod loads;
@@ -35,6 +36,9 @@ pub struct Config {
     /// Where to write log messages; without it, to standard error.
     log: Option<PathBuf>,
     engine: engine::Config,
+    /// Others, for models that the first does not know. Only one of them runs at a time.
+    #[serde(default)]
+    more_engines: Vec<engine::Config>,
     /// If the PC with the engine is another one.
     remote: Option<remote::Config>,
     #[serde(default)]
@@ -90,16 +94,17 @@ async fn run() -> Result<()> {
         log::to_file(file)?;
     }
     let bundle: Bundle = serde_json::from_str(&read(&config.bundle)?).context("bundle")?;
-    let api_key = read(&config.engine.api_key_file)?.lines().next().unwrap_or("").trim().to_string();
     let tls = tls::server(&bundle.cert_pem, &bundle.key_pem)?;
     let server = http::Client::pinned(&bundle.ca)?;
 
     let listen = bundle.listen.clone();
     let description = format!("{} on https://{listen}", bundle.node);
-    let gateway = Arc::new(Gateway::new(config, bundle, api_key));
-    gateway.engine.end_orphan().await;
+    let gateway = Arc::new(Gateway::new(config, bundle)?);
+    for engine in gateway.engines.all() {
+        engine.end_orphan().await;
+    }
     if gateway.config.start_on_boot {
-        gateway.engine.start();
+        gateway.engines.now().start();
     }
     tokio::spawn(report::report_for_ever(gateway.clone(), server));
     tokio::spawn(owner::watch_for_ever(gateway.clone()));
@@ -125,6 +130,7 @@ mod tests {
         for text in [
             include_str!("../../../examples/node-linux-basalt.json"),
             include_str!("../../../examples/node-windows-llamacpp.json"),
+            include_str!("../../../examples/node-windows-two-engines.json"),
             include_str!("../../../examples/node-over-ssh.json"),
         ] {
             serde_json::from_str::<super::Config>(text).unwrap();

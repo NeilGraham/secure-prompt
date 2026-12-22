@@ -1,0 +1,59 @@
+{
+  "bundle": "C:\\fleet\\bundle.json",
+  "log": "C:\\fleet\\logs\\fleet-node.log",
+  "engine": {
+    "kind": "basalt",
+    "cmd": "C:\\basalt\\current\\bin\\basalt.exe",
+    "args": [
+      "serve",
+      "--config",
+      "C:\\basalt\\basalt_config.json",
+      "--api-key-file",
+      "C:\\basalt\\api-key.txt"
+    ],
+    "dir": "C:\\basalt\\current",
+    "url": "http://127.0.0.1:18080",
+    "api_key_file": "C:\\basalt\\api-key.txt",
+    "log": "C:\\fleet\\logs\\engine.log",
+    "models": [
+      {
+        "name": "qwen4",
+        "size_gb": 0,
+        "tok_s": 0
+      }
+    ],
+    "context": 262144
+  },
+  "more_engines": [
+    {
+      "kind": "llama.cpp",
+      "cmd": "C:\\llama.cpp\\llama-server.exe",
+      "args_file": "C:\\llama.cpp\\cascade-args.txt",
+      "dir": "C:\\llama.cpp",
+      "url": "http://127.0.0.1:18081",
+      "api_key_file": "C:\\basalt\\api-key.txt",
+      "log": "C:\\fleet\\logs\\engine-llama.log",
+      "models": [
+        {
+          "name": "cascade",
+          "title": "Nemotron Cascade 3 30B A3B",
+          "maker": "NVIDIA",
+          "parameters": "30B (3B active)",
+          "quant": "Q4_K_XL",
+          "size_gb": 23,
+          "tok_s": 0,
+          "about": "Coding by itself: long tasks with many steps, in the terminal."
+        }
+      ],
+      "context": 262144
+    }
+  ],
+  "owner": {
+    "flag_file": "C:\\llm\\owner\\pause",
+    "gpu_busy_pct": 40,
+    "show_presence": true
+  },
+  "idle_stop_minutes": 30,
+  "start_on_boot": false,
+  "max_concurrent_per_user": 2
+}

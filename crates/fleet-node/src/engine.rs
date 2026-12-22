@@ -82,12 +82,25 @@ impl State {
 #[derive(Clone)]
 pub struct Engine {
     config: Arc<Config>,
+    key: Arc<str>,
     state: watch::Sender<State>,
 }
 
 impl Engine {
-    pub fn new(config: Config) -> Self {
-        Self { config: Arc::new(config), state: watch::Sender::new(State::Stopped) }
+    pub fn new(config: Config, key: String) -> Self {
+        Self { config: Arc::new(config), key: key.into(), state: watch::Sender::new(State::Stopped) }
+    }
+
+    pub fn url(&self) -> &str {
+        &self.config.url
+    }
+
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    pub fn offers(&self, model: &str) -> bool {
+        self.config.models.iter().any(|m| m.name == model)
     }
 
     pub fn state(&self) -> State {
@@ -131,13 +144,13 @@ impl Engine {
     }
 
     /// The models in its memory now. It only asks: nothing is started or loaded by this.
-    pub async fn loaded(&self, api_key: &str) -> Vec<String> {
+    pub async fn loaded(&self) -> Vec<String> {
         if self.state() != State::Ready {
             return vec![];
         }
         let ask = async {
             let req = http::hyper::Request::get(format!("{}/v1/models", self.config.url))
-                .header("authorization", format!("Bearer {api_key}"))
+                .header("authorization", format!("Bearer {}", self.key))
                 .body(http::full(""))
                 .ok()?;
             http::read(Client::plain().send(req).await.ok()?.into_body(), 4 << 20).await.ok()
@@ -157,6 +170,12 @@ impl Engine {
     /// arriving now waits for a fresh start instead of meeting a dying engine.
     pub fn stop(&self) {
         self.change(&[State::Ready], State::Stopping);
+    }
+
+    /// Ends the engine, also while it is only starting, and waits until it is gone.
+    pub async fn end(&self) {
+        self.change(&[State::Starting, State::Ready], State::Stopping);
+        let _ = self.state.subscribe().wait_for(|s| matches!(s, State::Stopped | State::Failed)).await;
     }
 
     /// Starts the engine if needed and waits until it answers.
@@ -385,19 +404,22 @@ mod tests {
     }
 
     fn engine(script: &str) -> Engine {
-        Engine::new(Config {
-            kind: Kind::LlamaCpp,
-            cmd: "/bin/sh".into(),
-            args: vec!["-c".into(), script.into()],
-            args_file: None,
-            dir: "/".into(),
-            url: "http://127.0.0.1:9".into(), // nothing answers there
-            api_key_file: PathBuf::new(),
-            log: None,
-            models: vec![],
-            context: 0,
-            max_loaded_models: 1,
-        })
+        Engine::new(
+            Config {
+                kind: Kind::LlamaCpp,
+                cmd: "/bin/sh".into(),
+                args: vec!["-c".into(), script.into()],
+                args_file: None,
+                dir: "/".into(),
+                url: "http://127.0.0.1:9".into(), // nothing answers there
+                api_key_file: PathBuf::new(),
+                log: None,
+                models: vec![],
+                context: 0,
+                max_loaded_models: 1,
+            },
+            String::new(),
+        )
     }
 
     #[tokio::test]

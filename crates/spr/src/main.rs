@@ -10,6 +10,7 @@ mod doctor;
 mod editable;
 mod internet;
 mod models;
+mod noca;
 mod pcs;
 mod proxy;
 mod run;
@@ -41,6 +42,9 @@ Start
   spr                           the menu: choose a PC and start
   spr run claude|opencode|codex|pi [options] [FOLDER] [-- ARGUMENTS FOR THE TOOL]
                                 start without the menu, in FOLDER (default: here)
+  spr noca [--pc NAME] [--model NAME] [--context LENGTH] [-- ARGUMENTS FOR NOCA]
+                                NVIDIA's agent for whole desktops, which you installed, with a
+                                model of your PC; it runs outside spr's sandbox
 
 Your PCs
   spr status                    your PCs and what they are doing
@@ -146,6 +150,19 @@ async fn main_async(args: Vec<String>) -> Result<i32> {
             let (options, ssh) = run_options(&mut args, extra)?;
             finish(args)?;
             return run::run(options, ssh, None).await;
+        }
+        "noca" => {
+            let ssh_pc = ssh_pc(&mut args)?;
+            let options = noca::Options {
+                pc: args.opt_value_from_str("--pc")?,
+                ssh: ssh_pc,
+                model: args.opt_value_from_str("--model")?,
+                context: context(&mut args)?,
+                ask: !args.contains("--no-ask"),
+                extra,
+            };
+            finish(args)?;
+            return noca::run(options, Ssh::default(), None).await;
         }
         "join" => {
             let invite = args.finish().iter().map(|a| a.to_string_lossy()).collect::<String>();
@@ -295,6 +312,16 @@ fn finish(args: Arguments) -> Result<()> {
     Ok(())
 }
 
+fn ssh_pc(args: &mut Arguments) -> Result<Option<SshPc>> {
+    let (host, mac) = (args.opt_value_from_str("--ssh")?, args.opt_value_from_str("--mac")?);
+    Ok(host.map(|host| SshPc { host, mac }))
+}
+
+fn context(args: &mut Arguments) -> Result<Option<u64>> {
+    let given = args.opt_value_from_str::<_, String>("--context")?;
+    given.map(|c| models::read_context(&c).with_context(|| format!("not a context length: {c}"))).transpose()
+}
+
 fn run_options(args: &mut Arguments, extra: Vec<String>) -> Result<(Options, Ssh)> {
     let my_settings = args.contains("--my-settings");
     let (read_only, online) = (args.contains("--read-only"), args.contains("--online"));
@@ -318,14 +345,11 @@ fn run_options(args: &mut Arguments, extra: Vec<String>) -> Result<(Options, Ssh
         (edit.is_empty() && keep.is_empty()) || matches!(mode, Mode::Sandbox { read_only: false, .. }),
         "--edit and --keep need the sandbox, and do not go together with --read-only"
     );
-    let host: Option<String> = args.opt_value_from_str("--ssh")?;
-    let mac = args.opt_value_from_str("--mac")?;
+    let ssh_pc = ssh_pc(args)?;
     let ssh = args.opt_value_from_str("--ssh-program")?.map_or_else(Ssh::default, Ssh);
     let pc = args.opt_value_from_str("--pc")?;
     let model = args.opt_value_from_str("--model")?;
-    let context = args.opt_value_from_str::<_, String>("--context")?;
-    let context =
-        context.map(|c| models::read_context(&c).with_context(|| format!("not a context length: {c}"))).transpose()?;
+    let context = context(args)?;
     let approval = args.opt_value_from_str::<_, String>("--approve")?.map(|a| a.parse()).transpose()?;
     let tool = args.free_from_str::<String>().unwrap_or_else(|_| usage()).parse()?;
     let dir = args.opt_free_from_str::<String>()?.unwrap_or(".".into());
@@ -337,7 +361,7 @@ fn run_options(args: &mut Arguments, extra: Vec<String>) -> Result<(Options, Ssh
             tool,
             mode,
             pc,
-            ssh: host.map(|host| SshPc { host, mac }),
+            ssh: ssh_pc,
             model,
             context,
             approval,

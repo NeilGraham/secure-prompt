@@ -84,7 +84,7 @@ pub async fn watch_for_ever(gateway: Arc<Gateway>) {
 
         let mut live = gateway.live();
         let idle = if live.active == 0 { live.last_request.elapsed() } else { Duration::ZERO };
-        let quiet = idle > Duration::from_secs(20) && gateway.engine.state() != State::Starting;
+        let quiet = idle > Duration::from_secs(20) && gateway.engines.state() != State::Starting;
         let busy = watch.check(&config.owner, claimed, load.filter(|_| quiet));
         if busy != live.busy {
             log(&format!("owner: {}", busy.unwrap_or("not using the PC")));
@@ -96,7 +96,7 @@ pub async fn watch_for_ever(gateway: Arc<Gateway>) {
         // Still holding `live`, so no request can start in between.
         let over = live.loaded_until(config.idle_stop_minutes).is_some_and(|until| until <= std::time::Instant::now());
         if for_owner || !gateway.eyes.reachable() || (live.active == 0 && idle > Duration::ZERO && over) {
-            gateway.engine.stop();
+            gateway.engines.now().stop();
         }
     }
 }

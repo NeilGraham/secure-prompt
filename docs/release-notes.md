@@ -11,6 +11,8 @@
 - **A Start button** is the last row of the menu. After choosing a chat to resume, one more Enter starts it.
 - **Online** lets the tool itself use the internet, to download extensions, plugins and language servers. It is off at every start, and not recommended for Claude Code and Codex.
 - **Setups** start a tool in another way: pi with codemode, or your own from `setups.json`.
+- **NOCA**, NVIDIA's agent for whole desktops, can use a model of your PC: `spr noca`, or `?` in the menu. You install it yourself, and it runs outside spr's sandbox. Linux, Mac and WSL2.
+- **Several engines on one PC:** `more_engines` lets a PC offer models of Basalt and of llama.cpp, one at a time. With it, NVIDIA's **Cascade-3** 30B can be offered; see the admin guide.
 - When no model was chosen yet, the menu proposes the first one that fits.
 
 **Update everything together:** the server, the model PCs and every computer with `spr`. With an older server or model PC, the menu does not know what is loaded.

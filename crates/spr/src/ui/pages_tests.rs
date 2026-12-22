@@ -727,7 +727,7 @@ fn how_much_it_asks() {
 #[test]
 fn how_long_the_model_stays() {
     let mut a = app(Page::Main);
-    assert_eq!(a.more_items().len(), 8);
+    assert_eq!(a.more_items().len(), if cfg!(unix) { 9 } else { 8 });
     assert!(a.ask_after, "asked after each session, at first");
     a.key(KeyCode::Char('?'));
     assert_eq!(a.key(KeyCode::Char('5')), Some(Do::Remember));

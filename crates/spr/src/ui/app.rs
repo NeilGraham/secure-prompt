@@ -153,6 +153,8 @@ pub enum Do {
     ChangePassword(String),
     /// Start the chosen tool, after whatever is needed for that.
     Start,
+    /// Start NOCA with the chosen PC and model.
+    Noca,
     /// Look through the chats on this computer.
     ReadChats,
     Install,
@@ -1131,8 +1133,9 @@ impl App {
         let keep = Some(More::Keep);
         let password = self.unlocked.then_some(More::Password);
         let first = [More::Servers, More::Sandbox, More::Update];
-        let last = [More::GraphicsLimit, More::RamLimit, More::Keys];
-        first.into_iter().chain(password).chain(keep).chain(last).collect()
+        let limits = [More::GraphicsLimit, More::RamLimit];
+        let noca = cfg!(unix).then_some(More::Noca);
+        first.into_iter().chain(password).chain(keep).chain(limits).chain(noca).chain([More::Keys]).collect()
     }
 
     fn more(&mut self) -> Option<Do> {
@@ -1140,6 +1143,7 @@ impl App {
         match self.more_items().get(at)? {
             More::Sandbox => return Some(Do::CheckSandbox),
             More::Update => return Some(Do::Update),
+            More::Noca => return Some(Do::Noca),
             More::Password => self.page = choose(Why::Changing),
             More::Servers => self.page = Page::Servers { at: 0 },
             More::Keep => {
@@ -1172,6 +1176,7 @@ impl App {
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum More {
+    Noca,
     Sandbox,
     Update,
     Password,
@@ -1187,6 +1192,7 @@ impl More {
         let (title, explanation) = match self {
             More::Sandbox => ("Check the sandbox", "Try the known ways out of it, and repair what is missing"),
             More::Update => ("Update the tools", "Look for newer versions of Claude Code, opencode, Codex and pi"),
+            More::Noca => ("Start NOCA", "NVIDIA's agent for desktops, with the chosen model. Not in spr's sandbox"),
             More::Password => ("Change your password", "It opens your encrypted history on this computer"),
             More::Servers => ("Servers and computers", "Use an invite, or add another computer of yours"),
             More::Keep => {
